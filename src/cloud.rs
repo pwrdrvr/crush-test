@@ -1,4 +1,4 @@
-//! Read-only AWS operations. A client owns a fixed profile for its entire lifetime.
+//! Profile-bound AWS operations. A client owns a fixed profile for its entire lifetime.
 //! Never forward AWS stdout/stderr to the protocol or inherit protocol stdin.
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -9,21 +9,21 @@ use tokio::{process::Command, time::timeout};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Config {
-    account_id: String,
-    profile: String,
-    region: String,
-    zone: String,
-    vpc: String,
-    subnet: String,
-    stack: Option<String>,
-    layer: Option<String>,
-    sources: Option<usize>,
-    memory_mb: Option<u64>,
-    launcher: Option<PathBuf>,
-    fleet: Option<String>,
-    slot_pool: Option<String>,
-    pair_reserve_usd: Option<f64>,
+pub(crate) struct Config {
+    pub(crate) account_id: String,
+    pub(crate) profile: String,
+    pub(crate) region: String,
+    pub(crate) zone: String,
+    pub(crate) vpc: String,
+    pub(crate) subnet: String,
+    pub(crate) stack: Option<String>,
+    pub(crate) layer: Option<String>,
+    pub(crate) sources: Option<usize>,
+    pub(crate) memory_mb: Option<u64>,
+    pub(crate) launcher: Option<PathBuf>,
+    pub(crate) fleet: Option<String>,
+    pub(crate) slot_pool: Option<String>,
+    pub(crate) pair_reserve_usd: Option<f64>,
 }
 
 fn identifier(s: &str) -> bool {
@@ -99,13 +99,13 @@ impl Config {
         );
         Ok(cfg)
     }
-    fn stack(&self) -> &str {
+    pub(crate) fn stack(&self) -> &str {
         self.stack.as_deref().unwrap_or("crush-test-driver-v2")
     }
-    fn layer(&self) -> &str {
+    pub(crate) fn layer(&self) -> &str {
         self.layer.as_deref().unwrap_or("crush-test-http-driver")
     }
-    fn count(&self) -> usize {
+    pub(crate) fn count(&self) -> usize {
         self.sources.unwrap_or(1)
     }
 }
@@ -117,6 +117,15 @@ pub struct Client {
 }
 
 impl Client {
+    pub(crate) fn cfg(&self) -> Result<&Config> {
+        self.config.as_ref().context("supply --config NAME")
+    }
+    pub(crate) fn profile(&self) -> Result<&str> {
+        self.profile.as_deref().context("missing AWS profile")
+    }
+    pub fn slot(&self) -> Option<&str> {
+        self.config.as_ref()?.slot_pool.as_deref()
+    }
     pub fn configured(&self) -> bool {
         self.config.is_some()
     }
@@ -163,7 +172,7 @@ impl Client {
             "launcher_configured":self.config.as_ref().is_some_and(|c| c.launcher.as_ref().is_some_and(|p|p.is_absolute()&&p.is_file())&&c.fleet.is_some()&&c.slot_pool.is_some())})
     }
 
-    async fn aws(&self, service: &str, op: &str, args: &[&str]) -> Result<Value> {
+    pub(crate) async fn aws(&self, service: &str, op: &str, args: &[&str]) -> Result<Value> {
         let profile = self
             .profile
             .as_deref()
@@ -188,10 +197,13 @@ impl Client {
         if !output.status.success() {
             bail!("AWS {service} {op} failed. Check profile, session, region and read permissions")
         }
+        if output.stdout.iter().all(u8::is_ascii_whitespace) {
+            return Ok(Value::Null);
+        }
         serde_json::from_slice(&output.stdout).context("invalid AWS response")
     }
 
-    async fn partition(&self) -> Result<String> {
+    pub(crate) async fn partition(&self) -> Result<String> {
         let result = self.aws("sts", "get-caller-identity", &[]).await?;
         let account = result["Account"].as_str().context("missing account")?;
         let arn = result["Arn"]

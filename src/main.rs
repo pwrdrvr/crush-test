@@ -32,6 +32,8 @@ enum Pool {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Manage the dedicated pair under a two-unit reservation.
+    Fleet(crush_test::fleet::Fleet),
     /// Show offline diagnostics without revealing private identifiers.
     Doctor,
     /// List the bundled reference panels.
@@ -101,6 +103,7 @@ async fn main() -> Result<()> {
     let args = Args::parse();
     let client = Client::load(args.config.as_deref(), args.aws_profile)?;
     let output = match args.command {
+        Command::Fleet(f) => f.run(&client).await?,
         Command::Doctor => client.doctor(),
         Command::Panels => json!(catalog().keys().collect::<Vec<_>>()),
         Command::Plan {
