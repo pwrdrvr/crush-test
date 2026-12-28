@@ -1,0 +1,39 @@
+name: Off-host driver checks
+on:
+  pull_request:
+    paths: ['bench/**', '.github/workflows/bench.yml']
+  push:
+    branches: [main]
+    paths: ['bench/**', '.github/workflows/bench.yml']
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: bench
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - run: cargo +stable fetch --locked
+      - run: |
+          cargo +stable fmt --check
+          cargo +stable test --locked --offline
+          cargo +stable clippy --locked --offline --all-targets -- -D warnings
+          cargo +stable build --release --locked --offline
+          for plan in profiles/*.json; do target/release/crush-driver check "$plan"; done
+          python3 -m unittest discover -s tests
+          python3 install.py --offline --prefix "$RUNNER_TEMP/crush"
+          export PATH="$RUNNER_TEMP/crush/bin:$PATH"
+          crush-test verify results
+          cd "$RUNNER_TEMP"
+          crush-test plan smoke screen --s3
+          crush-test profile burst > sample.json
+          crush-test check sample.json

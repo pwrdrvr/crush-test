@@ -1,10 +1,14 @@
-name: CI/CD
+name: Legacy CDK checks
 
 on:
   push:
     branches:
       - main
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   install-deps:
@@ -62,16 +66,21 @@ jobs:
       contents: read
       id-token: write
     concurrency:
-      group: deploy-${{ github.workflow }}-${{ github.event.pull_request.number || 'main' }}
+      group: deploy-${{ github.workflow }}-main
       cancel-in-progress: false
-    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      vars.GHPUBLIC_AWS_ACCOUNT_ID != '' && vars.GHPUBLIC_ROLE_NAME != '' &&
+      startsWith(vars.GHPUBLIC_SMOKE_URL, 'https://')
+    environment: ghpublic
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/configure-nodejs
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
-          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/builder-writeRole
+          role-to-assume: arn:aws:iam::${{ vars.GHPUBLIC_AWS_ACCOUNT_ID }}:role/${{ vars.GHPUBLIC_ROLE_NAME }}
+          allowed-account-ids: ${{ vars.GHPUBLIC_AWS_ACCOUNT_ID }}
           aws-region: us-east-2
 
       - name: Build
@@ -79,30 +88,14 @@ jobs:
           npm run build
 
       - name: Deploy CDK Stack (Main)
-        if: github.ref == 'refs/heads/main'
         run: |
           npx cdk deploy crush-test --require-approval never --outputs-file cdk-outputs.json
-
-      - name: Deploy CDK Stack (PR)
-        if: github.event_name == 'pull_request'
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          npx cdk deploy crush-test-pr-${PR_NUMBER} --require-approval never --outputs-file cdk-outputs.json
-
-      - name: Determine Lambda Name
-        id: lambda-name
-        run: |
-          if [[ "${GITHUB_REF}" == "refs/heads/main" ]]; then
-            echo "lambda_name=crush-test-lambda" >> $GITHUB_OUTPUT
-          else
-            echo "lambda_name=crush-test-lambda-pr-${{ github.event.pull_request.number }}" >> $GITHUB_OUTPUT
-          fi
 
       - name: Lambda Smoke Check
         uses: ./.github/actions/lambda-smoke-check
         with:
-          lambda_name: ${{ steps.lambda-name.outputs.lambda_name }}
+          lambda_name: crush-test-lambda
+          target_url: ${{ vars.GHPUBLIC_SMOKE_URL }}
           artifact_id: smoke-check-response-deploy
 
   deploy-packaged:
@@ -113,9 +106,13 @@ jobs:
       contents: read
       id-token: write
     concurrency:
-      group: deploy-packaged-${{ github.workflow }}-${{ github.event.pull_request.number || 'main' }}
+      group: deploy-packaged-${{ github.workflow }}-main
       cancel-in-progress: false
-    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      vars.GHPUBLIC_AWS_ACCOUNT_ID != '' && vars.GHPUBLIC_ROLE_NAME != '' &&
+      startsWith(vars.GHPUBLIC_SMOKE_URL, 'https://')
+    environment: ghpublic
     steps:
       - name: Checkout CDK only (sparse)
         uses: actions/checkout@v4
@@ -147,39 +144,22 @@ jobs:
           npm run build
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
-          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/builder-writeRole
+          role-to-assume: arn:aws:iam::${{ vars.GHPUBLIC_AWS_ACCOUNT_ID }}:role/${{ vars.GHPUBLIC_ROLE_NAME }}
+          allowed-account-ids: ${{ vars.GHPUBLIC_AWS_ACCOUNT_ID }}
           aws-region: us-east-2
 
       - name: Deploy CDK Stack (Main)
-        if: github.ref == 'refs/heads/main'
         working-directory: cdk-consumer-test
         run: |
           npx cdk deploy crush-test-construct-test --require-approval never --outputs-file cdk-outputs.json
 
-      - name: Deploy CDK Stack (PR)
-        if: github.event_name == 'pull_request'
-        working-directory: cdk-consumer-test
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          npx cdk deploy crush-test-construct-test-pr-${PR_NUMBER} --require-approval never --outputs-file cdk-outputs.json
-
-      - name: Determine Lambda Name
-        id: lambda-name
-        working-directory: cdk-consumer-test
-        run: |
-          if [[ "${GITHUB_REF}" == "refs/heads/main" ]]; then
-            echo "lambda_name=crush-test-construct-test-lambda" >> $GITHUB_OUTPUT
-          else
-            echo "lambda_name=crush-test-construct-test-lambda-pr-${{ github.event.pull_request.number }}" >> $GITHUB_OUTPUT
-          fi
-
       - name: Lambda Smoke Check
         uses: ./.github/actions/lambda-smoke-check
         with:
-          lambda_name: ${{ steps.lambda-name.outputs.lambda_name }}
+          lambda_name: crush-test-construct-test-lambda
+          target_url: ${{ vars.GHPUBLIC_SMOKE_URL }}
           artifact_id: smoke-check-response-deploy-packaged
 
   summarize-performance:
@@ -188,9 +168,6 @@ jobs:
     needs:
       - deploy
       - deploy-packaged
-    permissions:
-      contents: write
-      pull-requests: write
     steps:
       - name: Checkout CDK only (sparse)
         uses: actions/checkout@v4
@@ -237,32 +214,5 @@ jobs:
             --output perf.md
         shell: bash
 
-      - name: Update README with perf table
-        if: github.ref == 'refs/heads/main'
-        run: |
-          git fetch origin main
-          git pull --rebase origin main
-          node scripts/update-readme-perf-table.js perf-short.md README.md
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add README.md
-          git commit -m "chore: update perf table in README.md [skip ci]" || echo "No changes to commit"
-          git push
-
-      - name: Find Performance Results Comment
-        uses: peter-evans/find-comment@v3
-        id: find-comment
-        if: github.event_name == 'pull_request'
-        with:
-          issue-number: ${{ github.event.pull_request.number }}
-          comment-author: 'github-actions[bot]'
-          body-includes: '### 🚀 Performance Test Results'
-
-      - name: Post Performance Results Comment
-        uses: peter-evans/create-or-update-comment@v4
-        if: github.event_name == 'pull_request'
-        with:
-          comment-id: ${{ steps.find-comment.outputs.comment-id }}
-          edit-mode: replace
-          issue-number: ${{ github.event.pull_request.number }}
-          body-file: perf.md
+      - name: Add results to the run summary
+        run: cat perf.md >> "$GITHUB_STEP_SUMMARY"

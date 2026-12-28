@@ -1,0 +1,18 @@
+{
+  "mode": "queued",
+  "lanes": 128,
+  "rate": 10000,
+  "seconds": 10,
+  "warmup_ms": 2000,
+  "burst": 1,
+  "deadline_us": 5000,
+  "workers": 8,
+  "routes": [
+    {
+      "path": "/fork",
+      "request": "{\"id\":0,\"member\":true,\"items\":[{\"sku\":\"SKU-0000\",\"quantity\":1},{\"sku\":\"SKU-0137\",\"quantity\":4},{\"sku\":\"SKU-0274\",\"quantity\":7},{\"sku\":\"SKU-0411\",\"quantity\":10},{\"sku\":\"SKU-0548\",\"quantity\":2},{\"sku\":\"SKU-0685\",\"quantity\":5},{\"sku\":\"SKU-0822\",\"quantity\":8},{\"sku\":\"SKU-0959\",\"quantity\":11}]}",
+      "response": "{\"id\":0,\"subtotal\":103430,\"discount\":6379,\"tax\":7036,\"total\":104087}"
+    }
+  ],
+  "seed": 281229
+}

@@ -85,7 +85,7 @@
       "20",
       "-z",
       "10s",
-      "https://lambdadispatch-pr-274.ghpublic.pwrdrvr.com/ping"
+      "https://service.example.com/ping"
     ],
     "env": {
       "TOKIO_WORKER_THREADS": "1"

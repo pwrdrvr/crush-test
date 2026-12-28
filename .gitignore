@@ -1,3 +1,17 @@
 node_modules
 dist/
 cdk.out/
+# Off-host driver and ignored benchmark state
+/bench/target/
+__pycache__/
+/bench/.state/
+.venv/
+.ruff_cache/
+.crush-test/
+*.local.toml
+/bench/driver.zip
+/bench/crush-driver
+/bench/**/grant.json
+/bench/**/fleet.json
+/bench/**/deployment.json
+/bench/**/events.gz

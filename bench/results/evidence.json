@@ -1,0 +1,524 @@
+{
+  "artifacts": {
+    "trials.csv": "6bd9210f1770e10f67bc7f61492b996d94d638d633b952ced46e8331a93876c4",
+    "pairs.csv": "0d9491249194f34de17f6d2c6414f76ec4d1403ccd016a100fc5ab600a3f192a",
+    "summary.csv": "9dc4af79d44306b44fc0e063405f2cbc181de903e92a91f1cf2980444f1a80ae",
+    "explore.html": "81d8f70343782806f79589837fe277a9883f4d4cacaf6f258402718749c25354",
+    "capacity.md": "e55ce15d5ad299add05437f7a49798d716e9bb11c0bbde5fcbc7dd012b0c71b4",
+    "repeatability.md": "f8fe246ce76591b25b659e306ac53d90a1883cc672a81919c4059d20912223c2"
+  },
+  "pairs": [
+    {
+      "pair": 1,
+      "type": "c7a.4xlarge",
+      "same_zone": true,
+      "kernels": [
+        "7.0.0-1021-aws"
+      ],
+      "guest_units": 2,
+      "distinct_stable_boot_ids": true,
+      "same_subnet": true,
+      "network_and_storage_closed": true,
+      "fleet_elapsed_s": 2883.193,
+      "inputs": {
+        "bundle.tar.gz": "f58f6a1735f6bd702e79b285e2faffc09080c3bab4dab36705ae839f456c015b",
+        "adapter.patch": "2918c447afb29b4bd362c933255333ae5f53fe3462195e7aa90db2bd231a209a",
+        "sources.json": "d712b903a6adcccd8e3135aa176bffe9707ae7800055242e305b2baa8de21b7a"
+      },
+      "binaries": {
+        "driver_hash": "e2d3e55858f44c42791df069ea33a9c87f5c2c2418d1de35e755972c37fefbb6",
+        "server_hash": "a204cebe3515facc612ab3d13d15dd39a18b53841de3e0fdca2e21c20e58e166"
+      },
+      "panel_sha256": {
+        "busy": "38a585383395f969eea17ee9cca9c2988f7bbb762de4c095df82439864c2f902",
+        "control": "7e0c095d4ed6d0bb1efd8985c874c0148753ba224bfe12c5feb6e34284e14f9c",
+        "pulse": "d29bd30d7ee9155c486c8faead32e47b4ea33d752c103881400b7b870b538c50",
+        "screen": "63d0649a3ebd60ca49079e5a862adc1513d9799183899dd0da6fbd32ed7c5e76",
+        "smoke": "53fe1c02ea934367057999fe9081e130b574dabaa018e3b7913b1dbf4c8f3f2b"
+      },
+      "preflights": {},
+      "stopped_panels": {}
+    },
+    {
+      "pair": 2,
+      "type": "c7a.4xlarge",
+      "same_zone": true,
+      "kernels": [
+        "7.0.0-1021-aws"
+      ],
+      "guest_units": 2,
+      "distinct_stable_boot_ids": true,
+      "same_subnet": true,
+      "network_and_storage_closed": true,
+      "fleet_elapsed_s": 2707.075,
+      "inputs": {
+        "bundle.tar.gz": "f58f6a1735f6bd702e79b285e2faffc09080c3bab4dab36705ae839f456c015b",
+        "adapter.patch": "2918c447afb29b4bd362c933255333ae5f53fe3462195e7aa90db2bd231a209a",
+        "sources.json": "d712b903a6adcccd8e3135aa176bffe9707ae7800055242e305b2baa8de21b7a"
+      },
+      "binaries": {
+        "driver_hash": "e2d3e55858f44c42791df069ea33a9c87f5c2c2418d1de35e755972c37fefbb6",
+        "server_hash": "a204cebe3515facc612ab3d13d15dd39a18b53841de3e0fdca2e21c20e58e166"
+      },
+      "panel_sha256": {
+        "confirm": "a0ce2da914950b1e0b6edc6179e1a9034e1916daf2382b473366517ceec6ba6e",
+        "medium": "e81a7f48f2a1239c89f5325da6f7a5ba735425bc143cde712cb857008b6a5e9c",
+        "pressure": "ef98e8d3437555046d9698cf06a2226ee3f281e819e938b85cd6a51bce5f00a2",
+        "pulse": "d29bd30d7ee9155c486c8faead32e47b4ea33d752c103881400b7b870b538c50"
+      },
+      "preflights": {},
+      "stopped_panels": {}
+    },
+    {
+      "pair": 3,
+      "type": "c7a.4xlarge",
+      "same_zone": true,
+      "kernels": [
+        "7.0.0-1021-aws"
+      ],
+      "guest_units": 2,
+      "distinct_stable_boot_ids": true,
+      "same_subnet": true,
+      "network_and_storage_closed": true,
+      "fleet_elapsed_s": 2422.998,
+      "inputs": {
+        "bundle.tar.gz": "f58f6a1735f6bd702e79b285e2faffc09080c3bab4dab36705ae839f456c015b",
+        "adapter.patch": "2918c447afb29b4bd362c933255333ae5f53fe3462195e7aa90db2bd231a209a",
+        "sources.json": "d712b903a6adcccd8e3135aa176bffe9707ae7800055242e305b2baa8de21b7a"
+      },
+      "binaries": {
+        "driver_hash": "e2d3e55858f44c42791df069ea33a9c87f5c2c2418d1de35e755972c37fefbb6",
+        "server_hash": "a204cebe3515facc612ab3d13d15dd39a18b53841de3e0fdca2e21c20e58e166"
+      },
+      "panel_sha256": {
+        "bounded": "b79d95a15756e45aacdf6b0444fcb173ba1fbc6b37ba605554ce555e401bf4ba",
+        "headroom": "bc10bb79a316f4fb9c8403d5dfd181750fb6f693d295b316a0e7f0b4366d4764",
+        "knee": "43cd934054cb94cbe96ee0eec535801194f95acddf0aa8df03945656ae83a88b",
+        "lanes": "6c5b703e94d184d4751cac461f665ee42c5f8e08d3d1e8b3a21120d7dd40a35e",
+        "transfer": "df81ee4ee5b04d84d66804236e691e128f508e53a45548cc42aabc96d755bc57"
+      },
+      "preflights": {
+        "transfer": {
+          "planned_mbps_each_direction": 792.576,
+          "mbps_by_observer_then_sender": {
+            "driver": {
+              "driver": [
+                9630.936,
+                9639.96,
+                9611.559
+              ],
+              "server": [
+                9622.874,
+                9631.904,
+                9650.33
+              ]
+            },
+            "server": {
+              "driver": [
+                9642.576,
+                9649.006,
+                9624.616
+              ],
+              "server": [
+                9614.231,
+                9619.164,
+                9638.578
+              ]
+            }
+          },
+          "ena_clear": true,
+          "controller_sha256": "141c70f89b78e09ffb269bde02ccd3e347d1ca8b9a0b1d107a72507f5783c467"
+        }
+      },
+      "stopped_panels": {
+        "transfer": {
+          "reason": "ENA allowance exceeded",
+          "planned": 16,
+          "excluded": [
+            {
+              "id": "echo8192-00-0-T",
+              "trace_sha256": "1af22f84a37fed23f9e958197c175070454039d062089712197838a83a5340c7",
+              "offered": 12000,
+              "correct": 12000,
+              "ena": {
+                "driver": {
+                  "bw_in_allowance_exceeded": 0,
+                  "bw_out_allowance_exceeded": 0,
+                  "pps_allowance_exceeded": 0,
+                  "conntrack_allowance_exceeded": 0,
+                  "linklocal_allowance_exceeded": 0
+                },
+                "server": {
+                  "bw_in_allowance_exceeded": 0,
+                  "bw_out_allowance_exceeded": 0,
+                  "pps_allowance_exceeded": 0,
+                  "conntrack_allowance_exceeded": 0,
+                  "linklocal_allowance_exceeded": 0
+                }
+              }
+            },
+            {
+              "id": "echo8192-00-1-U",
+              "trace_sha256": "b6d7e61ab245ffc918e358faca8c9533d4771aadf79983cd73f28e76f7672cb5",
+              "offered": 12000,
+              "correct": 12000,
+              "ena": {
+                "driver": {
+                  "bw_in_allowance_exceeded": 0,
+                  "bw_out_allowance_exceeded": 0,
+                  "pps_allowance_exceeded": 0,
+                  "conntrack_allowance_exceeded": 0,
+                  "linklocal_allowance_exceeded": 0
+                },
+                "server": {
+                  "bw_in_allowance_exceeded": 0,
+                  "bw_out_allowance_exceeded": 0,
+                  "pps_allowance_exceeded": 0,
+                  "conntrack_allowance_exceeded": 0,
+                  "linklocal_allowance_exceeded": 0
+                }
+              }
+            },
+            {
+              "id": "echo8192-01-0-U",
+              "trace_sha256": "3ad61eb724cb6fe9983370e8aa0543d548619be0fa61c58d88ae930385815b92",
+              "offered": 12000,
+              "correct": 12000,
+              "ena": {
+                "driver": {
+                  "bw_in_allowance_exceeded": 0,
+                  "bw_out_allowance_exceeded": 0,
+                  "pps_allowance_exceeded": 0,
+                  "conntrack_allowance_exceeded": 0,
+                  "linklocal_allowance_exceeded": 0
+                },
+                "server": {
+                  "bw_in_allowance_exceeded": 0,
+                  "bw_out_allowance_exceeded": 0,
+                  "pps_allowance_exceeded": 0,
+                  "conntrack_allowance_exceeded": 0,
+                  "linklocal_allowance_exceeded": 0
+                }
+              }
+            },
+            {
+              "id": "echo8192-01-1-T",
+              "trace_sha256": "f13b9c3b50da085e08bfc8cdddf4e3711d6f15a4e3b59650e9138d488eac15cc",
+              "offered": 12000,
+              "correct": 12000,
+              "ena": {
+                "driver": {
+                  "bw_in_allowance_exceeded": 0,
+                  "bw_out_allowance_exceeded": 0,
+                  "pps_allowance_exceeded": 0,
+                  "conntrack_allowance_exceeded": 0,
+                  "linklocal_allowance_exceeded": 0
+                },
+                "server": {
+                  "bw_in_allowance_exceeded": 0,
+                  "bw_out_allowance_exceeded": 0,
+                  "pps_allowance_exceeded": 0,
+                  "conntrack_allowance_exceeded": 0,
+                  "linklocal_allowance_exceeded": 0
+                }
+              }
+            },
+            {
+              "id": "echo8192-02-0-U",
+              "trace_sha256": "499d14aca72f6cdc4e33fc7a2a76ae92c1dbf2739472c5ba79c5583bcad5d201",
+              "offered": 12000,
+              "correct": 12000,
+              "ena": {
+                "driver": {
+                  "bw_in_allowance_exceeded": 0,
+                  "bw_out_allowance_exceeded": 0,
+                  "pps_allowance_exceeded": 0,
+                  "conntrack_allowance_exceeded": 0,
+                  "linklocal_allowance_exceeded": 0
+                },
+                "server": {
+                  "bw_in_allowance_exceeded": 0,
+                  "bw_out_allowance_exceeded": 0,
+                  "pps_allowance_exceeded": 0,
+                  "conntrack_allowance_exceeded": 0,
+                  "linklocal_allowance_exceeded": 0
+                }
+              }
+            },
+            {
+              "id": "echo8192-02-1-T",
+              "trace_sha256": "28d0a2237a8b4d579e6748ae4f98946db304e8f66201c3883e54aeb765881bb9",
+              "offered": 12000,
+              "correct": 12000,
+              "ena": {
+                "driver": {
+                  "bw_in_allowance_exceeded": 0,
+                  "bw_out_allowance_exceeded": 0,
+                  "pps_allowance_exceeded": 0,
+                  "conntrack_allowance_exceeded": 0,
+                  "linklocal_allowance_exceeded": 0
+                },
+                "server": {
+                  "bw_in_allowance_exceeded": 0,
+                  "bw_out_allowance_exceeded": 0,
+                  "pps_allowance_exceeded": 0,
+                  "conntrack_allowance_exceeded": 0,
+                  "linklocal_allowance_exceeded": 0
+                }
+              }
+            },
+            {
+              "id": "echo8192-03-0-T",
+              "trace_sha256": "c31538b7d8e8a06fd519180c9728d909c631e2e481854ed44cc9f7831f0519b9",
+              "offered": 12000,
+              "correct": 12000,
+              "ena": {
+                "driver": {
+                  "bw_in_allowance_exceeded": 0,
+                  "bw_out_allowance_exceeded": 0,
+                  "pps_allowance_exceeded": 0,
+                  "conntrack_allowance_exceeded": 0,
+                  "linklocal_allowance_exceeded": 0
+                },
+                "server": {
+                  "bw_in_allowance_exceeded": 0,
+                  "bw_out_allowance_exceeded": 0,
+                  "pps_allowance_exceeded": 0,
+                  "conntrack_allowance_exceeded": 0,
+                  "linklocal_allowance_exceeded": 0
+                }
+              }
+            },
+            {
+              "id": "echo8192-03-1-U",
+              "trace_sha256": "9dac46e271133ca3ce4c718a47b2b52dd7a0f26e8cacda4b608ef10fb70105a9",
+              "offered": 12000,
+              "correct": 12000,
+              "ena": {
+                "driver": {
+                  "bw_in_allowance_exceeded": 0,
+                  "bw_out_allowance_exceeded": 0,
+                  "pps_allowance_exceeded": 0,
+                  "conntrack_allowance_exceeded": 0,
+                  "linklocal_allowance_exceeded": 0
+                },
+                "server": {
+                  "bw_in_allowance_exceeded": 0,
+                  "bw_out_allowance_exceeded": 0,
+                  "pps_allowance_exceeded": 0,
+                  "conntrack_allowance_exceeded": 0,
+                  "linklocal_allowance_exceeded": 0
+                }
+              }
+            },
+            {
+              "id": "echo65536-00-0-T",
+              "trace_sha256": "4ba072f6d3ee6bc7d3927b1673dfead69904c24e5fe81a153b11e5ce325cf158",
+              "offered": 12000,
+              "correct": 12000,
+              "ena": {
+                "driver": {
+                  "bw_in_allowance_exceeded": 1066,
+                  "bw_out_allowance_exceeded": 11341,
+                  "pps_allowance_exceeded": 0,
+                  "conntrack_allowance_exceeded": 0,
+                  "linklocal_allowance_exceeded": 0
+                },
+                "server": {
+                  "bw_in_allowance_exceeded": 3593,
+                  "bw_out_allowance_exceeded": 1831,
+                  "pps_allowance_exceeded": 0,
+                  "conntrack_allowance_exceeded": 0,
+                  "linklocal_allowance_exceeded": 0
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "pair": 4,
+      "type": "c7a.4xlarge",
+      "same_zone": true,
+      "kernels": [
+        "7.0.0-1021-aws"
+      ],
+      "guest_units": 2,
+      "distinct_stable_boot_ids": true,
+      "same_subnet": true,
+      "network_and_storage_closed": true,
+      "fleet_elapsed_s": 2226.175,
+      "inputs": {
+        "bundle.tar.gz": "f58f6a1735f6bd702e79b285e2faffc09080c3bab4dab36705ae839f456c015b",
+        "adapter.patch": "2918c447afb29b4bd362c933255333ae5f53fe3462195e7aa90db2bd231a209a",
+        "sources.json": "d712b903a6adcccd8e3135aa176bffe9707ae7800055242e305b2baa8de21b7a"
+      },
+      "binaries": {
+        "driver_hash": "e2d3e55858f44c42791df069ea33a9c87f5c2c2418d1de35e755972c37fefbb6",
+        "server_hash": "a204cebe3515facc612ab3d13d15dd39a18b53841de3e0fdca2e21c20e58e166"
+      },
+      "panel_sha256": {
+        "sustained": "b8e7cd190d9cd534af31180c019d2898c29ef285c212cf51a57dbc1067f12e63",
+        "upstream": "a27f09210a4b61a3ab12ac9d256e82b7f07c6557a3c33d078a8e22df8517f218",
+        "width": "1f7afa656b40443fd522297d8e177d25d8b41d0af7838ccf9a32f91b48705cef"
+      },
+      "preflights": {
+        "sustained": {
+          "planned_mbps_each_direction": 1604.0,
+          "mbps_by_observer_then_sender": {
+            "driver": {
+              "driver": [
+                4986.625,
+                4987.415,
+                4994.92
+              ],
+              "server": [
+                4993.636,
+                4996.521,
+                4995.213
+              ]
+            },
+            "server": {
+              "driver": [
+                4988.573,
+                4990.565,
+                4997.606
+              ],
+              "server": [
+                4991.696,
+                4993.178,
+                4992.651
+              ]
+            }
+          },
+          "ena_clear": true,
+          "controller_sha256": "6b925d7e09c21b324f0a1b9fb719d141490e907f15d0a2be2ee92739a411581d"
+        },
+        "upstream": {
+          "planned_mbps_each_direction": 0.0,
+          "mbps_by_observer_then_sender": {
+            "driver": {
+              "driver": [
+                4985.595,
+                4993.347,
+                4983.942
+              ],
+              "server": [
+                4997.938,
+                4986.677,
+                4999.871
+              ]
+            },
+            "server": {
+              "driver": [
+                4988.787,
+                4996.107,
+                4987.063
+              ],
+              "server": [
+                4994.807,
+                4984.548,
+                4996.527
+              ]
+            }
+          },
+          "ena_clear": true,
+          "controller_sha256": "6b925d7e09c21b324f0a1b9fb719d141490e907f15d0a2be2ee92739a411581d"
+        },
+        "width": {
+          "planned_mbps_each_direction": 0.0,
+          "mbps_by_observer_then_sender": {
+            "driver": {
+              "driver": [
+                4985.118,
+                4999.314,
+                4988.65
+              ],
+              "server": [
+                4996.77,
+                4992.681,
+                4994.605
+              ]
+            },
+            "server": {
+              "driver": [
+                4988.254,
+                5001.96,
+                4991.104
+              ],
+              "server": [
+                4993.447,
+                4990.208,
+                4992.292
+              ]
+            }
+          },
+          "ena_clear": true,
+          "controller_sha256": "6b925d7e09c21b324f0a1b9fb719d141490e907f15d0a2be2ee92739a411581d"
+        }
+      },
+      "stopped_panels": {}
+    },
+    {
+      "pair": 5,
+      "type": "c7a.4xlarge",
+      "same_zone": true,
+      "kernels": [
+        "7.0.0-1021-aws"
+      ],
+      "guest_units": 2,
+      "distinct_stable_boot_ids": true,
+      "same_subnet": true,
+      "network_and_storage_closed": true,
+      "fleet_elapsed_s": 2443.937,
+      "inputs": {
+        "bundle.tar.gz": "f58f6a1735f6bd702e79b285e2faffc09080c3bab4dab36705ae839f456c015b",
+        "adapter.patch": "2918c447afb29b4bd362c933255333ae5f53fe3462195e7aa90db2bd231a209a",
+        "sources.json": "d712b903a6adcccd8e3135aa176bffe9707ae7800055242e305b2baa8de21b7a"
+      },
+      "binaries": {
+        "driver_hash": "e2d3e55858f44c42791df069ea33a9c87f5c2c2418d1de35e755972c37fefbb6",
+        "server_hash": "a204cebe3515facc612ab3d13d15dd39a18b53841de3e0fdca2e21c20e58e166"
+      },
+      "panel_sha256": {
+        "duration": "b01f6652b43412c95e3a84ed48b39b2daa32449f8b299574c48ac8dd75260d0e",
+        "transfer8": "3d56638763209f0b5606b65c362f28bb25b4005a54650aef15a65aadf639b392"
+      },
+      "preflights": {
+        "transfer8": {
+          "planned_mbps_each_direction": 792.576,
+          "mbps_by_observer_then_sender": {
+            "driver": {
+              "driver": [
+                4990.22,
+                4993.585,
+                4994.002
+              ],
+              "server": [
+                4992.303,
+                4995.997,
+                4987.637
+              ]
+            },
+            "server": {
+              "driver": [
+                4992.913,
+                4997.641,
+                4997.44
+              ],
+              "server": [
+                4989.025,
+                4991.786,
+                4983.891
+              ]
+            }
+          },
+          "ena_clear": true,
+          "controller_sha256": "6b925d7e09c21b324f0a1b9fb719d141490e907f15d0a2be2ee92739a411581d"
+        }
+      },
+      "stopped_panels": {}
+    }
+  ]
+}

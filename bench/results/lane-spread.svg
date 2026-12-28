@@ -1,0 +1,266 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1130" height="590" viewBox="0 0 1130 590" role="img" aria-labelledby="title desc">
+<title id="title">Does a slow second on 128 lanes show up on the other 128?</title>
+<desc id="desc">Select a fast and a slow second on even lanes. The table shows throughput on the odd lanes. Compare the highlighted cells on each row.</desc>
+<rect width="1130" height="590" rx="14" fill="#f7f9f7"/>
+<g font-family="system-ui, -apple-system, Segoe UI, sans-serif" style="font-variant-numeric:tabular-nums">
+<text x="32" y="40" fill="#193747" font-size="26" font-weight="700" text-anchor="start">Do slow seconds show up on other connections?</text>
+<text x="32" y="70" fill="#496071" font-size="16" font-weight="460" text-anchor="start">Use the 128 even lanes to select two seconds per row. Read only the other 128 lanes below.</text>
+<text x="32" y="101" fill="#193747" font-size="15" font-weight="630" text-anchor="start">Odd lanes · thousands of validated replies per second</text>
+<rect x="635" y="87" width="18" height="14" rx="3" fill="#006853"/>
+<path d="M640 97h8l-4 -6z" fill="white"/>
+<text x="662" y="100" fill="#006853" font-size="14" font-weight="630" text-anchor="start">Fast on even lanes</text>
+<rect x="856" y="87" width="18" height="14" rx="3" fill="#b24926"/>
+<path d="M861 91h8l-4 6z" fill="white"/>
+<text x="883" y="100" fill="#b24926" font-size="14" font-weight="630" text-anchor="start">Slow on even lanes</text>
+<text x="32" y="140" fill="#496071" font-size="14" font-weight="630" text-anchor="start">Block</text>
+<text x="161" y="140" fill="#496071" font-size="13" font-weight="600" text-anchor="middle">1s</text>
+<text x="221" y="140" fill="#496071" font-size="13" font-weight="600" text-anchor="middle">2s</text>
+<text x="281" y="140" fill="#496071" font-size="13" font-weight="600" text-anchor="middle">3s</text>
+<text x="341" y="140" fill="#496071" font-size="13" font-weight="600" text-anchor="middle">4s</text>
+<text x="401" y="140" fill="#496071" font-size="13" font-weight="600" text-anchor="middle">5s</text>
+<text x="461" y="140" fill="#496071" font-size="13" font-weight="600" text-anchor="middle">6s</text>
+<text x="521" y="140" fill="#496071" font-size="13" font-weight="600" text-anchor="middle">7s</text>
+<text x="581" y="140" fill="#496071" font-size="13" font-weight="600" text-anchor="middle">8s</text>
+<text x="641" y="140" fill="#496071" font-size="13" font-weight="600" text-anchor="middle">9s</text>
+<text x="701" y="140" fill="#496071" font-size="13" font-weight="600" text-anchor="middle">10s</text>
+<text x="761" y="140" fill="#496071" font-size="13" font-weight="600" text-anchor="middle">11s</text>
+<text x="821" y="140" fill="#496071" font-size="13" font-weight="600" text-anchor="middle">12s</text>
+<text x="921" y="140" fill="#496071" font-size="14" font-weight="630" text-anchor="middle">Rate dip</text>
+<text x="1030" y="140" fill="#496071" font-size="14" font-weight="630" text-anchor="middle">Fewer replies</text>
+<text x="32" y="176" fill="#193747" font-size="15" font-weight="590" text-anchor="start">Tokio 1</text>
+<rect x="134" y="154" width="54" height="33" rx="4" fill="#def0e9"><title>155,056 replies</title></rect>
+<text x="161" y="176" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">155</text>
+<rect x="194" y="154" width="54" height="33" rx="4" fill="#dfeee6"><title>153,404 replies</title></rect>
+<text x="221" y="176" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">153</text>
+<rect x="254" y="154" width="54" height="33" rx="4" fill="#dfeee6"><title>153,633 replies</title></rect>
+<text x="281" y="176" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">154</text>
+<rect x="314" y="154" width="54" height="33" rx="4" fill="#dfeee6"><title>153,572 replies</title></rect>
+<text x="341" y="176" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">154</text>
+<rect x="374" y="154" width="54" height="33" rx="4" fill="#dfefe8"><title>154,197 replies</title></rect>
+<text x="401" y="176" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">154</text>
+<rect x="434" y="154" width="54" height="33" rx="4" fill="#b24926"><title>151,940 replies</title></rect>
+<path d="M440 168h8l-4 6z" fill="white"/>
+<text x="465" y="176" fill="white" font-size="14" font-weight="700" text-anchor="middle">152</text>
+<rect x="494" y="154" width="54" height="33" rx="4" fill="#dfeee6"><title>153,414 replies</title></rect>
+<text x="521" y="176" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">153</text>
+<rect x="554" y="154" width="54" height="33" rx="4" fill="#e0ede5"><title>152,786 replies</title></rect>
+<text x="581" y="176" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">153</text>
+<rect x="614" y="154" width="54" height="33" rx="4" fill="#006853"><title>154,972 replies</title></rect>
+<path d="M620 174h8l-4 -6z" fill="white"/>
+<text x="645" y="176" fill="white" font-size="14" font-weight="700" text-anchor="middle">155</text>
+<rect x="674" y="154" width="54" height="33" rx="4" fill="#dfefe8"><title>154,185 replies</title></rect>
+<text x="701" y="176" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">154</text>
+<rect x="734" y="154" width="54" height="33" rx="4" fill="#dfefe7"><title>154,117 replies</title></rect>
+<text x="761" y="176" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">154</text>
+<rect x="794" y="154" width="54" height="33" rx="4" fill="#def0ea"><title>155,356 replies</title></rect>
+<text x="821" y="176" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">155</text>
+<text x="921" y="176" fill="#193747" font-size="16" font-weight="650" text-anchor="middle">2.0%</text>
+<text x="1030" y="176" fill="#193747" font-size="15" font-weight="540" text-anchor="middle">120 / 128</text>
+<text x="32" y="215" fill="#193747" font-size="15" font-weight="590" text-anchor="start">Tokio 2</text>
+<rect x="134" y="193" width="54" height="33" rx="4" fill="#dfefe8"><title>154,279 replies</title></rect>
+<text x="161" y="215" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">154</text>
+<rect x="194" y="193" width="54" height="33" rx="4" fill="#e0ece1"><title>151,247 replies</title></rect>
+<text x="221" y="215" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">151</text>
+<rect x="254" y="193" width="54" height="33" rx="4" fill="#dfefe8"><title>154,256 replies</title></rect>
+<text x="281" y="215" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">154</text>
+<rect x="314" y="193" width="54" height="33" rx="4" fill="#006853"><title>155,360 replies</title></rect>
+<path d="M320 213h8l-4 -6z" fill="white"/>
+<text x="345" y="215" fill="white" font-size="14" font-weight="700" text-anchor="middle">155</text>
+<rect x="374" y="193" width="54" height="33" rx="4" fill="#deefe9"><title>154,653 replies</title></rect>
+<text x="401" y="215" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">155</text>
+<rect x="434" y="193" width="54" height="33" rx="4" fill="#deefe8"><title>154,517 replies</title></rect>
+<text x="461" y="215" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">155</text>
+<rect x="494" y="193" width="54" height="33" rx="4" fill="#dfefe7"><title>154,110 replies</title></rect>
+<text x="521" y="215" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">154</text>
+<rect x="554" y="193" width="54" height="33" rx="4" fill="#e0ede4"><title>152,347 replies</title></rect>
+<text x="581" y="215" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">152</text>
+<rect x="614" y="193" width="54" height="33" rx="4" fill="#b24926"><title>149,254 replies</title></rect>
+<path d="M620 207h8l-4 6z" fill="white"/>
+<text x="645" y="215" fill="white" font-size="14" font-weight="700" text-anchor="middle">149</text>
+<rect x="674" y="193" width="54" height="33" rx="4" fill="#e0ece2"><title>151,500 replies</title></rect>
+<text x="701" y="215" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">152</text>
+<rect x="734" y="193" width="54" height="33" rx="4" fill="#e0ece2"><title>151,441 replies</title></rect>
+<text x="761" y="215" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">151</text>
+<rect x="794" y="193" width="54" height="33" rx="4" fill="#deefe8"><title>154,526 replies</title></rect>
+<text x="821" y="215" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">155</text>
+<text x="921" y="215" fill="#193747" font-size="16" font-weight="650" text-anchor="middle">3.9%</text>
+<text x="1030" y="215" fill="#193747" font-size="15" font-weight="540" text-anchor="middle">128 / 128</text>
+<text x="32" y="254" fill="#193747" font-size="15" font-weight="590" text-anchor="start">Tokio 3</text>
+<rect x="134" y="232" width="54" height="33" rx="4" fill="#b24926"><title>149,311 replies</title></rect>
+<path d="M140 246h8l-4 6z" fill="white"/>
+<text x="165" y="254" fill="white" font-size="14" font-weight="700" text-anchor="middle">149</text>
+<rect x="194" y="232" width="54" height="33" rx="4" fill="#dfeee5"><title>152,860 replies</title></rect>
+<text x="221" y="254" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">153</text>
+<rect x="254" y="232" width="54" height="33" rx="4" fill="#dfeee7"><title>153,347 replies</title></rect>
+<text x="281" y="254" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">153</text>
+<rect x="314" y="232" width="54" height="33" rx="4" fill="#006853"><title>155,016 replies</title></rect>
+<path d="M320 252h8l-4 -6z" fill="white"/>
+<text x="345" y="254" fill="white" font-size="14" font-weight="700" text-anchor="middle">155</text>
+<rect x="374" y="232" width="54" height="33" rx="4" fill="#dfefe8"><title>154,072 replies</title></rect>
+<text x="401" y="254" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">154</text>
+<rect x="434" y="232" width="54" height="33" rx="4" fill="#dfeee7"><title>153,457 replies</title></rect>
+<text x="461" y="254" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">153</text>
+<rect x="494" y="232" width="54" height="33" rx="4" fill="#dfefe8"><title>153,917 replies</title></rect>
+<text x="521" y="254" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">154</text>
+<rect x="554" y="232" width="54" height="33" rx="4" fill="#e0ece1"><title>150,879 replies</title></rect>
+<text x="581" y="254" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">151</text>
+<rect x="614" y="232" width="54" height="33" rx="4" fill="#e1ebe0"><title>150,012 replies</title></rect>
+<text x="641" y="254" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">150</text>
+<rect x="674" y="232" width="54" height="33" rx="4" fill="#dfeee6"><title>153,324 replies</title></rect>
+<text x="701" y="254" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">153</text>
+<rect x="734" y="232" width="54" height="33" rx="4" fill="#dfeee7"><title>153,368 replies</title></rect>
+<text x="761" y="254" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">153</text>
+<rect x="794" y="232" width="54" height="33" rx="4" fill="#e1ebe1"><title>150,644 replies</title></rect>
+<text x="821" y="254" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">151</text>
+<text x="921" y="254" fill="#193747" font-size="16" font-weight="650" text-anchor="middle">3.7%</text>
+<text x="1030" y="254" fill="#193747" font-size="15" font-weight="540" text-anchor="middle">128 / 128</text>
+<text x="32" y="293" fill="#193747" font-size="15" font-weight="590" text-anchor="start">Tokio 4</text>
+<rect x="134" y="271" width="54" height="33" rx="4" fill="#deefe8"><title>154,557 replies</title></rect>
+<text x="161" y="293" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">155</text>
+<rect x="194" y="271" width="54" height="33" rx="4" fill="#dfeee6"><title>153,700 replies</title></rect>
+<text x="221" y="293" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">154</text>
+<rect x="254" y="271" width="54" height="33" rx="4" fill="#dfefe7"><title>154,038 replies</title></rect>
+<text x="281" y="293" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">154</text>
+<rect x="314" y="271" width="54" height="33" rx="4" fill="#deefe9"><title>154,870 replies</title></rect>
+<text x="341" y="293" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">155</text>
+<rect x="374" y="271" width="54" height="33" rx="4" fill="#006853"><title>155,382 replies</title></rect>
+<path d="M380 291h8l-4 -6z" fill="white"/>
+<text x="405" y="293" fill="white" font-size="14" font-weight="700" text-anchor="middle">155</text>
+<rect x="434" y="271" width="54" height="33" rx="4" fill="#e0ede4"><title>152,556 replies</title></rect>
+<text x="461" y="293" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">153</text>
+<rect x="494" y="271" width="54" height="33" rx="4" fill="#dfeee6"><title>153,406 replies</title></rect>
+<text x="521" y="293" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">153</text>
+<rect x="554" y="271" width="54" height="33" rx="4" fill="#b24926"><title>152,608 replies</title></rect>
+<path d="M560 285h8l-4 6z" fill="white"/>
+<text x="585" y="293" fill="white" font-size="14" font-weight="700" text-anchor="middle">153</text>
+<rect x="614" y="271" width="54" height="33" rx="4" fill="#e0ede4"><title>152,677 replies</title></rect>
+<text x="641" y="293" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">153</text>
+<rect x="674" y="271" width="54" height="33" rx="4" fill="#dfeee6"><title>153,631 replies</title></rect>
+<text x="701" y="293" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">154</text>
+<rect x="734" y="271" width="54" height="33" rx="4" fill="#dfeee6"><title>153,474 replies</title></rect>
+<text x="761" y="293" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">153</text>
+<rect x="794" y="271" width="54" height="33" rx="4" fill="#def0ea"><title>155,328 replies</title></rect>
+<text x="821" y="293" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">155</text>
+<text x="921" y="293" fill="#193747" font-size="16" font-weight="650" text-anchor="middle">1.8%</text>
+<text x="1030" y="293" fill="#193747" font-size="15" font-weight="540" text-anchor="middle">120 / 128</text>
+<path d="M32 323H1098" stroke="#becfca"/>
+<text x="32" y="363" fill="#193747" font-size="15" font-weight="590" text-anchor="start">Unslow 1</text>
+<rect x="134" y="341" width="54" height="33" rx="4" fill="#eed3b1"><title>153,599 replies</title></rect>
+<text x="161" y="363" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">154</text>
+<rect x="194" y="341" width="54" height="33" rx="4" fill="#eadabe"><title>160,959 replies</title></rect>
+<text x="221" y="363" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">161</text>
+<rect x="254" y="341" width="54" height="33" rx="4" fill="#ecd8ba"><title>158,706 replies</title></rect>
+<text x="281" y="363" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">159</text>
+<rect x="314" y="341" width="54" height="33" rx="4" fill="#e6e2cf"><title>170,561 replies</title></rect>
+<text x="341" y="363" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">171</text>
+<rect x="374" y="341" width="54" height="33" rx="4" fill="#def0ea"><title>186,063 replies</title></rect>
+<text x="401" y="363" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">186</text>
+<rect x="434" y="341" width="54" height="33" rx="4" fill="#edd6b6"><title>156,152 replies</title></rect>
+<text x="461" y="363" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">156</text>
+<rect x="494" y="341" width="54" height="33" rx="4" fill="#006853"><title>185,812 replies</title></rect>
+<path d="M500 361h8l-4 -6z" fill="white"/>
+<text x="525" y="363" fill="white" font-size="14" font-weight="700" text-anchor="middle">186</text>
+<rect x="554" y="341" width="54" height="33" rx="4" fill="#ebdabe"><title>160,561 replies</title></rect>
+<text x="581" y="363" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">161</text>
+<rect x="614" y="341" width="54" height="33" rx="4" fill="#b24926"><title>139,031 replies</title></rect>
+<path d="M620 355h8l-4 6z" fill="white"/>
+<text x="645" y="363" fill="white" font-size="14" font-weight="700" text-anchor="middle">139</text>
+<rect x="674" y="341" width="54" height="33" rx="4" fill="#efd1ad"><title>151,105 replies</title></rect>
+<text x="701" y="363" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">151</text>
+<rect x="734" y="341" width="54" height="33" rx="4" fill="#dfeee5"><title>183,346 replies</title></rect>
+<text x="761" y="363" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">183</text>
+<rect x="794" y="341" width="54" height="33" rx="4" fill="#e1eadf"><title>179,760 replies</title></rect>
+<text x="821" y="363" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">180</text>
+<text x="921" y="363" fill="#193747" font-size="16" font-weight="650" text-anchor="middle">25.2%</text>
+<text x="1030" y="363" fill="#193747" font-size="15" font-weight="540" text-anchor="middle">128 / 128</text>
+<text x="32" y="402" fill="#193747" font-size="15" font-weight="590" text-anchor="start">Unslow 2</text>
+<rect x="134" y="380" width="54" height="33" rx="4" fill="#f1cea7"><title>145,381 replies</title></rect>
+<text x="161" y="402" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">145</text>
+<rect x="194" y="380" width="54" height="33" rx="4" fill="#e0ece1"><title>178,129 replies</title></rect>
+<text x="221" y="402" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">178</text>
+<rect x="254" y="380" width="54" height="33" rx="4" fill="#f2cba2"><title>142,302 replies</title></rect>
+<text x="281" y="402" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">142</text>
+<rect x="314" y="380" width="54" height="33" rx="4" fill="#f2cca3"><title>142,690 replies</title></rect>
+<text x="341" y="402" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">143</text>
+<rect x="374" y="380" width="54" height="33" rx="4" fill="#e8dec6"><title>162,937 replies</title></rect>
+<text x="401" y="402" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">163</text>
+<rect x="434" y="380" width="54" height="33" rx="4" fill="#e9dcc2"><title>160,412 replies</title></rect>
+<text x="461" y="402" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">160</text>
+<rect x="494" y="380" width="54" height="33" rx="4" fill="#e1ebe0"><title>177,589 replies</title></rect>
+<text x="521" y="402" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">178</text>
+<rect x="554" y="380" width="54" height="33" rx="4" fill="#006853"><title>183,063 replies</title></rect>
+<path d="M560 400h8l-4 -6z" fill="white"/>
+<text x="585" y="402" fill="white" font-size="14" font-weight="700" text-anchor="middle">183</text>
+<rect x="614" y="380" width="54" height="33" rx="4" fill="#dfeee5"><title>180,339 replies</title></rect>
+<text x="641" y="402" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">180</text>
+<rect x="674" y="380" width="54" height="33" rx="4" fill="#efd2ae"><title>149,381 replies</title></rect>
+<text x="701" y="402" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">149</text>
+<rect x="734" y="380" width="54" height="33" rx="4" fill="#f2cca2"><title>142,567 replies</title></rect>
+<text x="761" y="402" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">143</text>
+<rect x="794" y="380" width="54" height="33" rx="4" fill="#b24926"><title>140,039 replies</title></rect>
+<path d="M800 394h8l-4 6z" fill="white"/>
+<text x="825" y="402" fill="white" font-size="14" font-weight="700" text-anchor="middle">140</text>
+<text x="921" y="402" fill="#193747" font-size="16" font-weight="650" text-anchor="middle">23.5%</text>
+<text x="1030" y="402" fill="#193747" font-size="15" font-weight="540" text-anchor="middle">128 / 128</text>
+<text x="32" y="441" fill="#193747" font-size="15" font-weight="590" text-anchor="start">Unslow 3</text>
+<rect x="134" y="419" width="54" height="33" rx="4" fill="#006853"><title>195,436 replies</title></rect>
+<path d="M140 439h8l-4 -6z" fill="white"/>
+<text x="165" y="441" fill="white" font-size="14" font-weight="700" text-anchor="middle">195</text>
+<rect x="194" y="419" width="54" height="33" rx="4" fill="#e0ece3"><title>191,117 replies</title></rect>
+<text x="221" y="441" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">191</text>
+<rect x="254" y="419" width="54" height="33" rx="4" fill="#ecd7b8"><title>165,269 replies</title></rect>
+<text x="281" y="441" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">165</text>
+<rect x="314" y="419" width="54" height="33" rx="4" fill="#eed4b3"><title>162,414 replies</title></rect>
+<text x="341" y="441" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">162</text>
+<rect x="374" y="419" width="54" height="33" rx="4" fill="#b24926"><title>145,307 replies</title></rect>
+<path d="M380 433h8l-4 6z" fill="white"/>
+<text x="405" y="441" fill="white" font-size="14" font-weight="700" text-anchor="middle">145</text>
+<rect x="434" y="419" width="54" height="33" rx="4" fill="#e9dcc3"><title>171,945 replies</title></rect>
+<text x="461" y="441" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">172</text>
+<rect x="494" y="419" width="54" height="33" rx="4" fill="#e1eadf"><title>188,641 replies</title></rect>
+<text x="521" y="441" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">189</text>
+<rect x="554" y="419" width="54" height="33" rx="4" fill="#e2e9dd"><title>187,299 replies</title></rect>
+<text x="581" y="441" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">187</text>
+<rect x="614" y="419" width="54" height="33" rx="4" fill="#e9dcc2"><title>171,450 replies</title></rect>
+<text x="641" y="441" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">171</text>
+<rect x="674" y="419" width="54" height="33" rx="4" fill="#e7e0ca"><title>176,275 replies</title></rect>
+<text x="701" y="441" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">176</text>
+<rect x="734" y="419" width="54" height="33" rx="4" fill="#f0cfa9"><title>156,201 replies</title></rect>
+<text x="761" y="441" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">156</text>
+<rect x="794" y="419" width="54" height="33" rx="4" fill="#e2e8da"><title>186,012 replies</title></rect>
+<text x="821" y="441" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">186</text>
+<text x="921" y="441" fill="#193747" font-size="16" font-weight="650" text-anchor="middle">25.6%</text>
+<text x="1030" y="441" fill="#193747" font-size="15" font-weight="540" text-anchor="middle">128 / 128</text>
+<text x="32" y="480" fill="#193747" font-size="15" font-weight="590" text-anchor="start">Unslow 4</text>
+<rect x="134" y="458" width="54" height="33" rx="4" fill="#f2cca3"><title>150,016 replies</title></rect>
+<text x="161" y="480" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">150</text>
+<rect x="194" y="458" width="54" height="33" rx="4" fill="#006853"><title>192,486 replies</title></rect>
+<path d="M200 478h8l-4 -6z" fill="white"/>
+<text x="225" y="480" fill="white" font-size="14" font-weight="700" text-anchor="middle">192</text>
+<rect x="254" y="458" width="54" height="33" rx="4" fill="#e9ddc4"><title>170,019 replies</title></rect>
+<text x="281" y="480" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">170</text>
+<rect x="314" y="458" width="54" height="33" rx="4" fill="#e3e7d8"><title>181,543 replies</title></rect>
+<text x="341" y="480" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">182</text>
+<rect x="374" y="458" width="54" height="33" rx="4" fill="#f4c99d"><title>146,533 replies</title></rect>
+<text x="401" y="480" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">147</text>
+<rect x="434" y="458" width="54" height="33" rx="4" fill="#e8ddc5"><title>170,569 replies</title></rect>
+<text x="461" y="480" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">171</text>
+<rect x="494" y="458" width="54" height="33" rx="4" fill="#efd2ae"><title>157,088 replies</title></rect>
+<text x="521" y="480" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">157</text>
+<rect x="554" y="458" width="54" height="33" rx="4" fill="#f1cfa8"><title>153,187 replies</title></rect>
+<text x="581" y="480" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">153</text>
+<rect x="614" y="458" width="54" height="33" rx="4" fill="#f2cca3"><title>150,175 replies</title></rect>
+<text x="641" y="480" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">150</text>
+<rect x="674" y="458" width="54" height="33" rx="4" fill="#e9dcc3"><title>169,435 replies</title></rect>
+<text x="701" y="480" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">169</text>
+<rect x="734" y="458" width="54" height="33" rx="4" fill="#b24926"><title>143,451 replies</title></rect>
+<path d="M740 472h8l-4 6z" fill="white"/>
+<text x="765" y="480" fill="white" font-size="14" font-weight="700" text-anchor="middle">143</text>
+<rect x="794" y="458" width="54" height="33" rx="4" fill="#e5e3d0"><title>177,176 replies</title></rect>
+<text x="821" y="480" fill="#193747" font-size="14" font-weight="470" text-anchor="middle">177</text>
+<text x="921" y="480" fill="#193747" font-size="16" font-weight="650" text-anchor="middle">25.5%</text>
+<text x="1030" y="480" fill="#193747" font-size="15" font-weight="540" text-anchor="middle">128 / 128</text>
+<text x="32" y="527" fill="#496071" font-size="14" font-weight="460" text-anchor="start">Rate dip compares the highlighted seconds using unrounded counts. The last column counts odd lanes that slowed.</text>
+<text x="32" y="551" fill="#496071" font-size="14" font-weight="460" text-anchor="start">Lighter cells show the decline from each row’s maximum. Each row is a separate trial with its own clock.</text>
+<text x="32" y="575" fill="#006853" font-size="13" font-weight="630" text-anchor="start">256 connections  ·  8 generator workers  ·  8 price workers  ·  12 measured seconds  ·  4 matched blocks</text>
+</g></svg>

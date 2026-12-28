@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1130" height="527" viewBox="0 0 1130 527" role="img" aria-labelledby="title desc">
+<title id="title">Server CPU and p99 changes across offered rates</title>
+<desc id="desc">Unslow relative to stock Tokio in matched blocks at six offered rates. The dots are median changes. Whiskers span the observed block range.</desc>
+<rect width="1130" height="527" fill="#f7f9f7" rx="14"/>
+<g font-family="system-ui, -apple-system, Segoe UI, sans-serif" style="font-variant-numeric:tabular-nums">
+<text x="30" y="36" fill="#006b58" font-size="13" font-weight="710" text-anchor="start">CRUSH TEST     /     OFF-HOST HTTP</text>
+<text x="30" y="74" fill="#173544" font-size="28" font-weight="680" text-anchor="start">How Unslow compares with stock Tokio as demand rises</text>
+<text x="30" y="103" fill="#506675" font-size="16" font-weight="440" text-anchor="start">Guest pair 3   ·   POST /fork   ·   128 persistent lanes   ·   16 server workers   ·   4 matched blocks per rate</text>
+<rect x="26" y="127" width="526" height="342" rx="10" fill="white" stroke="#d6e0db"/>
+<text x="45" y="158" fill="#173544" font-size="18" font-weight="660" text-anchor="start">Server CPU per correct reply</text>
+<line x1="94" y1="404.00" x2="524" y2="404.00" stroke="#e3ebe6" stroke-width="1"/>
+<text x="87" y="408.0" fill="#506675" font-size="12" font-weight="520" text-anchor="end">-25%</text>
+<line x1="94" y1="374.14" x2="524" y2="374.14" stroke="#e3ebe6" stroke-width="1"/>
+<text x="87" y="378.14285714285717" fill="#506675" font-size="12" font-weight="520" text-anchor="end">-20%</text>
+<line x1="94" y1="344.29" x2="524" y2="344.29" stroke="#e3ebe6" stroke-width="1"/>
+<text x="87" y="348.2857142857143" fill="#506675" font-size="12" font-weight="520" text-anchor="end">-15%</text>
+<line x1="94" y1="314.43" x2="524" y2="314.43" stroke="#e3ebe6" stroke-width="1"/>
+<text x="87" y="318.42857142857144" fill="#506675" font-size="12" font-weight="520" text-anchor="end">-10%</text>
+<line x1="94" y1="284.57" x2="524" y2="284.57" stroke="#e3ebe6" stroke-width="1"/>
+<text x="87" y="288.57142857142856" fill="#506675" font-size="12" font-weight="520" text-anchor="end">-5%</text>
+<line x1="94" y1="254.71" x2="524" y2="254.71" stroke="#80948f" stroke-width="1.6"/>
+<text x="87" y="258.7142857142857" fill="#506675" font-size="12" font-weight="520" text-anchor="end">0%</text>
+<line x1="94" y1="224.86" x2="524" y2="224.86" stroke="#e3ebe6" stroke-width="1"/>
+<text x="87" y="228.85714285714286" fill="#506675" font-size="12" font-weight="520" text-anchor="end">5%</text>
+<line x1="94" y1="195.00" x2="524" y2="195.00" stroke="#e3ebe6" stroke-width="1"/>
+<text x="87" y="199.0" fill="#506675" font-size="12" font-weight="520" text-anchor="end">10%</text>
+<line x1="114" y1="212.60" x2="193" y2="223.92" stroke="#91a9a3" stroke-width="2"/>
+<line x1="193" y1="223.92" x2="272" y2="238.40" stroke="#91a9a3" stroke-width="2"/>
+<line x1="272" y1="238.40" x2="351" y2="294.95" stroke="#91a9a3" stroke-width="2"/>
+<line x1="351" y1="294.95" x2="430" y2="348.30" stroke="#91a9a3" stroke-width="2"/>
+<line x1="430" y1="348.30" x2="509" y2="380.55" stroke="#91a9a3" stroke-width="2"/>
+<g><title>62,500/s · median +7.05% · range +4.43 to +8.61%</title>
+<line x1="114" y1="228.28" x2="114" y2="203.28" stroke="#a74321" stroke-width="2"/>
+<line x1="109" y1="228.28" x2="119" y2="228.28" stroke="#a74321" stroke-width="2"/>
+<line x1="109" y1="203.28" x2="119" y2="203.28" stroke="#a74321" stroke-width="2"/>
+<circle cx="114" cy="212.60" r="5.8" fill="#a74321" stroke="white" stroke-width="1.5"/></g>
+<rect x="88" y="181.28" width="52" height="15" rx="4" fill="white"/>
+<text x="114" y="193.27745097142858" fill="#a74321" font-size="14" font-weight="690" text-anchor="middle">+7.1%</text>
+<text x="114" y="430" fill="#506675" font-size="13" font-weight="520" text-anchor="middle">62.5k</text>
+<g><title>75,000/s · median +5.16% · range +4.53 to +5.73%</title>
+<line x1="193" y1="227.67" x2="193" y2="220.50" stroke="#a74321" stroke-width="2"/>
+<line x1="188" y1="227.67" x2="198" y2="227.67" stroke="#a74321" stroke-width="2"/>
+<line x1="188" y1="220.50" x2="198" y2="220.50" stroke="#a74321" stroke-width="2"/>
+<circle cx="193" cy="223.92" r="5.8" fill="#a74321" stroke="white" stroke-width="1.5"/></g>
+<rect x="167" y="198.50" width="52" height="15" rx="4" fill="white"/>
+<text x="193" y="210.4988778" fill="#a74321" font-size="14" font-weight="690" text-anchor="middle">+5.2%</text>
+<text x="193" y="430" fill="#506675" font-size="13" font-weight="520" text-anchor="middle">75k</text>
+<g><title>87,500/s · median +2.73% · range +1.09 to +4.91%</title>
+<line x1="272" y1="248.21" x2="272" y2="225.37" stroke="#a74321" stroke-width="2"/>
+<line x1="267" y1="248.21" x2="277" y2="248.21" stroke="#a74321" stroke-width="2"/>
+<line x1="267" y1="225.37" x2="277" y2="225.37" stroke="#a74321" stroke-width="2"/>
+<circle cx="272" cy="238.40" r="5.8" fill="#a74321" stroke="white" stroke-width="1.5"/></g>
+<rect x="246" y="203.37" width="52" height="15" rx="4" fill="white"/>
+<text x="272" y="215.3696646" fill="#a74321" font-size="14" font-weight="690" text-anchor="middle">+2.7%</text>
+<text x="272" y="430" fill="#506675" font-size="13" font-weight="520" text-anchor="middle">87.5k</text>
+<g><title>100,000/s · median -6.74% · range -7.34 to -3.40%</title>
+<line x1="351" y1="298.56" x2="351" y2="275.04" stroke="#006b58" stroke-width="2"/>
+<line x1="346" y1="298.56" x2="356" y2="298.56" stroke="#006b58" stroke-width="2"/>
+<line x1="346" y1="275.04" x2="356" y2="275.04" stroke="#006b58" stroke-width="2"/>
+<circle cx="351" cy="294.95" r="5.8" fill="#006b58" stroke="white" stroke-width="1.5"/></g>
+<rect x="325" y="306.56" width="52" height="15" rx="4" fill="white"/>
+<text x="351" y="318.55702185714284" fill="#006b58" font-size="14" font-weight="690" text-anchor="middle">-6.7%</text>
+<text x="351" y="430" fill="#506675" font-size="13" font-weight="520" text-anchor="middle">100k</text>
+<g><title>112,500/s · median -15.67% · range -16.44 to -15.45%</title>
+<line x1="430" y1="352.87" x2="430" y2="346.99" stroke="#006b58" stroke-width="2"/>
+<line x1="425" y1="352.87" x2="435" y2="352.87" stroke="#006b58" stroke-width="2"/>
+<line x1="425" y1="346.99" x2="435" y2="346.99" stroke="#006b58" stroke-width="2"/>
+<circle cx="430" cy="348.30" r="5.8" fill="#006b58" stroke="white" stroke-width="1.5"/></g>
+<rect x="404" y="360.87" width="52" height="15" rx="4" fill="white"/>
+<text x="430" y="372.87309434285714" fill="#006b58" font-size="14" font-weight="690" text-anchor="middle">-15.7%</text>
+<text x="430" y="430" fill="#506675" font-size="13" font-weight="520" text-anchor="middle">112.5k</text>
+<g><title>125,000/s · median -21.07% · range -22.42 to -20.04%</title>
+<line x1="509" y1="388.62" x2="509" y2="374.40" stroke="#006b58" stroke-width="2"/>
+<line x1="504" y1="388.62" x2="514" y2="388.62" stroke="#006b58" stroke-width="2"/>
+<line x1="504" y1="374.40" x2="514" y2="374.40" stroke="#006b58" stroke-width="2"/>
+<circle cx="509" cy="380.55" r="5.8" fill="#006b58" stroke="white" stroke-width="1.5"/></g>
+<rect x="483" y="352.40" width="52" height="15" rx="4" fill="white"/>
+<text x="509" y="364.4003093142857" fill="#006b58" font-size="14" font-weight="690" text-anchor="middle">-21.1%</text>
+<text x="509" y="430" fill="#506675" font-size="13" font-weight="520" text-anchor="middle">125k</text>
+<text x="312" y="455" fill="#506675" font-size="13" font-weight="520" text-anchor="middle">Intended requests per second</text>
+<rect x="577" y="127" width="526" height="342" rx="10" fill="white" stroke="#d6e0db"/>
+<text x="596" y="158" fill="#173544" font-size="18" font-weight="660" text-anchor="start">Scheduled arrival to validated reply, p99</text>
+<line x1="645" y1="404.00" x2="1075" y2="404.00" stroke="#e3ebe6" stroke-width="1"/>
+<text x="638" y="408.0" fill="#506675" font-size="12" font-weight="520" text-anchor="end">-100%</text>
+<line x1="645" y1="369.17" x2="1075" y2="369.17" stroke="#e3ebe6" stroke-width="1"/>
+<text x="638" y="373.1666666666667" fill="#506675" font-size="12" font-weight="520" text-anchor="end">-80%</text>
+<line x1="645" y1="334.33" x2="1075" y2="334.33" stroke="#e3ebe6" stroke-width="1"/>
+<text x="638" y="338.3333333333333" fill="#506675" font-size="12" font-weight="520" text-anchor="end">-60%</text>
+<line x1="645" y1="299.50" x2="1075" y2="299.50" stroke="#e3ebe6" stroke-width="1"/>
+<text x="638" y="303.5" fill="#506675" font-size="12" font-weight="520" text-anchor="end">-40%</text>
+<line x1="645" y1="264.67" x2="1075" y2="264.67" stroke="#e3ebe6" stroke-width="1"/>
+<text x="638" y="268.66666666666663" fill="#506675" font-size="12" font-weight="520" text-anchor="end">-20%</text>
+<line x1="645" y1="229.83" x2="1075" y2="229.83" stroke="#80948f" stroke-width="1.6"/>
+<text x="638" y="233.83333333333334" fill="#506675" font-size="12" font-weight="520" text-anchor="end">0%</text>
+<line x1="645" y1="195.00" x2="1075" y2="195.00" stroke="#e3ebe6" stroke-width="1"/>
+<text x="638" y="199.0" fill="#506675" font-size="12" font-weight="520" text-anchor="end">20%</text>
+<line x1="665" y1="236.21" x2="744" y2="251.08" stroke="#91a9a3" stroke-width="2"/>
+<line x1="744" y1="251.08" x2="823" y2="338.15" stroke="#91a9a3" stroke-width="2"/>
+<line x1="823" y1="338.15" x2="902" y2="367.07" stroke="#91a9a3" stroke-width="2"/>
+<line x1="902" y1="367.07" x2="981" y2="369.57" stroke="#91a9a3" stroke-width="2"/>
+<line x1="981" y1="369.57" x2="1060" y2="362.40" stroke="#91a9a3" stroke-width="2"/>
+<g><title>62,500/s · median -3.66% · range -27.08 to +2.29%</title>
+<line x1="665" y1="276.99" x2="665" y2="225.84" stroke="#006b58" stroke-width="2"/>
+<line x1="660" y1="276.99" x2="670" y2="276.99" stroke="#006b58" stroke-width="2"/>
+<line x1="660" y1="225.84" x2="670" y2="225.84" stroke="#006b58" stroke-width="2"/>
+<circle cx="665" cy="236.21" r="5.8" fill="#006b58" stroke="white" stroke-width="1.5"/></g>
+<rect x="639" y="284.99" width="52" height="15" rx="4" fill="white"/>
+<text x="665" y="296.99028374166664" fill="#006b58" font-size="14" font-weight="690" text-anchor="middle">-3.7%</text>
+<text x="665" y="430" fill="#506675" font-size="13" font-weight="520" text-anchor="middle">62.5k</text>
+<g><title>75,000/s · median -12.20% · range -16.11 to -2.81%</title>
+<line x1="744" y1="257.90" x2="744" y2="234.72" stroke="#006b58" stroke-width="2"/>
+<line x1="739" y1="257.90" x2="749" y2="257.90" stroke="#006b58" stroke-width="2"/>
+<line x1="739" y1="234.72" x2="749" y2="234.72" stroke="#006b58" stroke-width="2"/>
+<circle cx="744" cy="251.08" r="5.8" fill="#006b58" stroke="white" stroke-width="1.5"/></g>
+<rect x="718" y="265.90" width="52" height="15" rx="4" fill="white"/>
+<text x="744" y="277.89855348333333" fill="#006b58" font-size="14" font-weight="690" text-anchor="middle">-12.2%</text>
+<text x="744" y="430" fill="#506675" font-size="13" font-weight="520" text-anchor="middle">75k</text>
+<g><title>87,500/s · median -62.19% · range -68.35 to -50.89%</title>
+<line x1="823" y1="348.88" x2="823" y2="318.46" stroke="#006b58" stroke-width="2"/>
+<line x1="818" y1="348.88" x2="828" y2="348.88" stroke="#006b58" stroke-width="2"/>
+<line x1="818" y1="318.46" x2="828" y2="318.46" stroke="#006b58" stroke-width="2"/>
+<circle cx="823" cy="338.15" r="5.8" fill="#006b58" stroke="white" stroke-width="1.5"/></g>
+<rect x="797" y="356.88" width="52" height="15" rx="4" fill="white"/>
+<text x="823" y="368.88479113333335" fill="#006b58" font-size="14" font-weight="690" text-anchor="middle">-62.2%</text>
+<text x="823" y="430" fill="#506675" font-size="13" font-weight="520" text-anchor="middle">87.5k</text>
+<g><title>100,000/s · median -78.80% · range -79.12 to -77.08%</title>
+<line x1="902" y1="367.64" x2="902" y2="364.08" stroke="#006b58" stroke-width="2"/>
+<line x1="897" y1="367.64" x2="907" y2="367.64" stroke="#006b58" stroke-width="2"/>
+<line x1="897" y1="364.08" x2="907" y2="364.08" stroke="#006b58" stroke-width="2"/>
+<circle cx="902" cy="367.07" r="5.8" fill="#006b58" stroke="white" stroke-width="1.5"/></g>
+<rect x="876" y="375.64" width="52" height="15" rx="4" fill="white"/>
+<text x="902" y="387.6398311" fill="#006b58" font-size="14" font-weight="690" text-anchor="middle">-78.8%</text>
+<text x="902" y="430" fill="#506675" font-size="13" font-weight="520" text-anchor="middle">100k</text>
+<g><title>112,500/s · median -80.23% · range -82.25 to -79.19%</title>
+<line x1="981" y1="373.08" x2="981" y2="367.76" stroke="#006b58" stroke-width="2"/>
+<line x1="976" y1="373.08" x2="986" y2="373.08" stroke="#006b58" stroke-width="2"/>
+<line x1="976" y1="367.76" x2="986" y2="367.76" stroke="#006b58" stroke-width="2"/>
+<circle cx="981" cy="369.57" r="5.8" fill="#006b58" stroke="white" stroke-width="1.5"/></g>
+<rect x="955" y="381.08" width="52" height="15" rx="4" fill="white"/>
+<text x="981" y="393.084934225" fill="#006b58" font-size="14" font-weight="690" text-anchor="middle">-80.2%</text>
+<text x="981" y="430" fill="#506675" font-size="13" font-weight="520" text-anchor="middle">112.5k</text>
+<g><title>125,000/s · median -76.12% · range -77.65 to -74.61%</title>
+<line x1="1060" y1="365.08" x2="1060" y2="359.78" stroke="#006b58" stroke-width="2"/>
+<line x1="1055" y1="365.08" x2="1065" y2="365.08" stroke="#006b58" stroke-width="2"/>
+<line x1="1055" y1="359.78" x2="1065" y2="359.78" stroke="#006b58" stroke-width="2"/>
+<circle cx="1060" cy="362.40" r="5.8" fill="#006b58" stroke="white" stroke-width="1.5"/></g>
+<rect x="1034" y="373.08" width="52" height="15" rx="4" fill="white"/>
+<text x="1060" y="385.07512069166665" fill="#006b58" font-size="14" font-weight="690" text-anchor="middle">-76.1%</text>
+<text x="1060" y="430" fill="#506675" font-size="13" font-weight="520" text-anchor="middle">125k</text>
+<text x="863" y="455" fill="#506675" font-size="13" font-weight="520" text-anchor="middle">Intended requests per second</text>
+<text x="30" y="503" fill="#506675" font-size="15" font-weight="440" text-anchor="start">Dots show paired medians. Whiskers span all four blocks. Lower values favor Unslow. The two panels use different scales.</text>
+</g></svg>

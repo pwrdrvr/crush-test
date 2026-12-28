@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Crush Test · Off-host results</title>
+<style>
+:root{--ink:#1a303b;--dim:#536875;--edge:#d4deda;--paper:#fff;--teal:#006853;--amber:#a04321;--muted:#eaf0ee}
+*{box-sizing:border-box}
+body{margin:0;background:#f5f7f4;color:var(--ink);font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1220px;margin:auto;padding:24px 30px 54px}
+header,.line,.legend,.title{display:flex;align-items:center;justify-content:space-between;gap:8px 20px;flex-wrap:wrap}
+header{border-bottom:1px solid #bdcbc6;padding-bottom:15px}
+small,.sub,footer,p{color:var(--dim)}
+small{font-size:.83rem}
+.brand{display:flex;align-items:center;gap:12px;font-weight:750;font-size:18px;letter-spacing:-.5px}
+.kicker,label{font-size:11px;letter-spacing:1.4px;text-transform:uppercase;font-weight:700;color:var(--dim)}
+h1,h2,p{margin:0}
+h1{font-size:clamp(27px,3.25vw,43px);line-height:1.12;font-weight:660;letter-spacing:-1.3px}
+h2{font-size:19px;font-weight:690;letter-spacing:-.5px}
+.title{margin:25px 0 18px}
+.title p{margin-top:8px}
+form{display:grid;grid-template-columns:1fr 1fr auto;gap:16px;align-items:end;padding:17px 0 6px}
+label{display:block;margin-bottom:5px}
+select,button{font:inherit;font-size:14px;color:var(--ink);background:#fff;border:1px solid #bdcbc6;border-radius:7px;padding:9px;cursor:pointer}
+select{width:100%;min-width:0;font-weight:560;height:40px}
+form div{min-width:0}
+button{background:none;color:var(--teal);font-weight:630}
+button:hover,select:hover{border-color:var(--teal)}
+:focus-visible{outline:3px solid #008472;outline-offset:3px}
+.grid{display:grid;grid-template-columns:1.06fr 1fr;gap:17px;align-items:start}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:17px}
+.box,.metrics button{background:#fff;border:1px solid var(--edge);border-radius:12px;padding:19px}
+.metrics button{font-weight:500;text-align:left;color:var(--ink);position:relative}
+.metrics button:hover,.metrics button[aria-pressed=true]{border-color:var(--teal)}
+.metrics button[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--teal);background:#f0faf5}
+.value{font-size:clamp(26px,3.1vw,37px);letter-spacing:-1.35px;line-height:1.35;display:block;font-weight:690}
+.pos{color:var(--teal)}
+.neg{color:var(--amber)}
+.box + .box{margin-top:17px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{color:var(--dim);font-size:12px;font-weight:630;text-align:right;white-space:nowrap}
+td,th{padding:7px 3px;border-bottom:1px solid #ebefec;text-align:right}
+tr:last-child td{border:0}
+tr td:first-child, th:first-child{text-align:left}
+td:first-child{font-weight:550;color:var(--ink)}
+td{white-space:nowrap}
+tr.active{background:#edf8f2}
+.box p{font-size:13px;margin:7px 0 10px}
+.scroll{overflow:auto}
+table button{padding:0;font-size:inherit;border:0;color:inherit;font-weight:inherit;text-decoration:underline;text-decoration-color:#bacec7;text-underline-offset:3px}
+#metric{width:auto;max-width:100%;font-size:13px;height:36px}
+.row,.scale{display:grid;grid-template-columns:60px minmax(70px,1fr) 78px;align-items:center;gap:7px;font-size:13px}
+.bars{margin:17px 0 10px}
+.row{margin-bottom:7px}
+.scale{font-size:11px;color:var(--dim)}
+.scale div{display:flex;justify-content:space-between}
+.row b{text-align:right}
+.axis{height:20px;position:relative;background:var(--muted);border-radius:3px}
+.axis:before{content:"";position:absolute;left:50%;height:100%;width:1px;background:#82978d}
+.bar{position:absolute;top:4px;height:12px;border-radius:2px}
+.legend{justify-content:flex-start;font-size:12px;margin-top:13px;gap:5px 14px}
+.legend i{display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:2px}
+.stack{display:flex;align-items:center;overflow:hidden;border-radius:4px;background:#e6ece9;height:19px;margin:4px 0 12px}
+.stack span{height:100%}
+.sub{font-size:12px;line-height:1.5}
+.note{padding:12px 15px;background:#e3eee8;margin:0 0 17px;border-radius:8px;font-size:13px}
+.warn{color:#62340f;background:#fff1dc}
+.warn table{margin:6px 0}
+.warn th,.warn td{border-color:#e6d4b8;color:inherit}
+.warn .flip{font-weight:750;text-decoration:underline;text-underline-offset:3px}
+#raw{margin:12px 0 0}
+#raw th:first-child{min-width:55px}
+.right{text-align:right}
+footer{font-size:13px;margin-top:23px}
+details{margin:18px 0}
+.history{margin-top:17px}
+.history select{width:auto}
+.history svg{display:block;width:100%;min-width:650px;max-height:300px}
+.history text{font:13px system-ui;fill:var(--dim)}
+.history td:first-child,.history th:first-child{position:sticky;left:0;background:white}
+#allrows td:first-child{min-width:218px;white-space:normal;line-height:1.35}
+#allrows button{text-align:left}
+#allrows .sub{white-space:nowrap}
+summary{font-weight:650;cursor:pointer}
+@media(max-width:920px){.grid{grid-template-columns:1fr}main{padding:16px}.metrics{grid-template-columns:1fr 1fr}.box{padding:14px}}
+@media(max-width:660px){form{grid-template-columns:1fr;gap:10px}form>button{justify-self:start}.metrics{gap:8px}.metrics button{padding:12px}td,th{font-size:12px}.box{padding:12px}main{padding:12px}.title{margin-top:17px}.row,.scale{grid-template-columns:49px 1fr 72px}.row{font-size:12px}}
+@media print{body{background:white}main{padding:0}form{display:none}.box,.metrics{break-inside:avoid}*{print-color-adjust:exact}}
+</style></head>
+<body><main>
+<header>
+<div class="brand"><svg width="37" height="24" viewBox="0 0 37 24" aria-hidden="true"><path d="M1 15H8L11 7L15 21L20 2L24 15H30L33 10L36 15" fill="none" stroke="#006853" stroke-width="3" stroke-linejoin="round"/></svg>Crush Test</div>
+<small id="inventory"></small>
+</header>
+<!--STOPS-->
+<form>
+<div><label for="study">Guest pair and experiment</label><select id="study"></select></div>
+<div><label for="contrast">Workload and comparison</label><select id="contrast"></select></div>
+<button type="reset">Reset view</button>
+</form>
+<details id="settings" class="box">
+<summary>Compare settings in this experiment</summary>
+<p>Choose a row for details. Changes are paired medians. Goodput shows baseline then candidate, in correct replies per second. Read both drop rates before comparing latency.</p>
+<div class="scroll"><table id="allrows"></table></div>
+</details>
+<section aria-live="polite" aria-atomic="true">
+<div class="title"><div><h1 id="heading"></h1><p id="conditions"></p></div>
+<div class="right"><div class="kicker">Paired blocks</div><strong id="blocks"></strong></div></div>
+<div id="warning" class="note"></div>
+<div id="sensitivity" class="note warn" hidden></div>
+<div id="gates" class="note" hidden></div>
+</section>
+<div class="metrics" id="cards"></div>
+<section class="grid">
+<div>
+<section class="box">
+<div class="line"><h2>Matched measurements</h2><small>Trial medians</small></div>
+<p>Compare the same workload on both arms. Select an underlined metric to see each paired change.</p>
+<div class="scroll"><table id="details"></table></div>
+</section>
+<section class="box">
+<h2>Delivery and headroom</h2>
+<p>Counts include the entire selection. Utilization figures are the highest observed trial averages.</p>
+<div class="scroll"><table id="health"></table></div>
+</section>
+</div>
+<div>
+<section class="box">
+<div class="line"><h2>Change by block</h2><select id="metric" aria-label="Metric"></select></div>
+<p id="delta"></p><div class="bars" id="plot"></div>
+<div id="range" class="sub"></div>
+<details id="raw">
+<summary>Individual measurements</summary>
+<p id="blockdesc"></p>
+<div class="scroll"><table id="blocktable"></table></div>
+</details>
+</section>
+<section class="box">
+<h2>Where slow replies spent time</h2>
+<p>For each trial, isolate the replies at or above its p99. Split their elapsed time into four intervals and combine those samples by arm.</p>
+<div id="tails"></div><div class="legend" id="legend"></div>
+<div class="scroll"><table id="tailtable"></table></div>
+</section>
+</div>
+</section>
+<section class="box history">
+<div class="line"><h2>Validated replies by second</h2><select id="window" aria-label="Window to inspect"></select></div>
+<div class="legend" id="keys"></div>
+<p id="stability"></p>
+<div class="scroll" id="history"></div>
+<details>
+<summary>Show reply counts</summary>
+<div class="scroll"><table id="counts"></table></div>
+</details>
+</section>
+<details class="box" open>
+<summary>How to read this comparison</summary>
+<p>Each block runs both arms in shuffled order. Each percentage is the median of individual candidate-to-baseline changes. A ratio of the two trial medians may differ. The blue-green bars show a lower cost or latency, or higher goodput. Gray bars mark same-binary checks or blocks that missed delivery. The cards always include all blocks.</p>
+<p>Scheduled latency starts at intended arrival. The native generator also captures producer release, first write attempt and byte-validated completion on a single monotonic clock. Occupied persistent lanes can delay a write or cause a bounded drop. Capacity windows begin a new request when the previous reply finishes, with no fixed offered rate. Goodput excludes drain.</p>
+<p>The web process owns a separate 16-vCPU guest. Its CPU and context switches are divided by correct responses. The other guest uses separate CPU sets for the generator and price service, as listed above. The echo handler makes no price calls. Network percentages use the busiest direction against 6.25 Gbit/s. These counters alone cannot establish a throughput ceiling.</p>
+</details>
+<footer>Offline evidence viewer · Generated from the verified EC2 trial table. Selection and calculations stay in this file. Lambda simulations are reported separately.</footer>
+<script type="application/json" id="data"><!--TRIALS--></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const [fields,values]=JSON.parse($("data").textContent);
+const rows=values.map(r=>Object.fromEntries(fields.map((k,i)=>[k,r[i]])));
+const labels={busy:"High load",quick:"Two-rate screen",duration:"Short versus long windows",confirm:"Short-window replication",control:"Stock and one-worker controls",pulse:"Steady versus bursts",pressure:"Concurrency sweep",upstream:"Price service workers",width:"Extended concurrency",sustained:"High fixed rates",medium:"Medium load",light:"Light load",knee:"Offered rate sweep",bounded:"Bounded arrivals",lanes:"Persistent lanes",transfer:"Echo body size",transfer8:"Echo with 8 lanes",headroom:"Generator worker sweep",smoke:"Smoke check",screen:"Short screen",checkpoint:"Transfer check"};
+const arms={T:"Tokio",U:"Unslow",AA:"Tokio repeat",UU:"Unslow repeat",T1:"Tokio 1 worker",TI:"Tokio inline",UI:"Unslow inline",TP4:"Tokio · 4 price",UP4:"Unslow · 4 price"};
+const metrics=[
+ ["web_cpu_us","Server CPU","µs",2],["latency_p99_us","p99","µs",1],["latency_p999_us","p99.9","µs",1],["goodput","Goodput","/s",0],
+ ["latency_p50_us","p50","µs",1],["latency_p95_us","p95","µs",1],["user","Server user","µs",2],["sys","Server system","µs",2],
+ ["web_switches","Switches","/reply",2],["release_p99_us","Release p99","µs",2],["dispatch_p99_us","Dispatch p99","µs",1],["http_p99_us","Write to reply p99","µs",1],["goodput_cv_pct","Goodput CV","%",3]
+];
+const phases=[["release","Producer","#976127"],["prior_response","Prior reply","#7655ad"],["ready_to_send","Ready to write","#399ebb"],["send_to_verified","Write to verified","#006853"]];
+const n=(v,d=0)=>v.toLocaleString("en-US",{maximumFractionDigits:d,minimumFractionDigits:d});
+const pct=v=>v===null?"—":Math.abs(v)<.005?"0.00%":(v>0?"+":"")+n(v,Math.abs(v)<1?2:1)+"%";
+const median=a=>{a=a.slice().sort((x,y)=>x-y);return (a[Math.floor(a.length/2)]+a[Math.floor((a.length-1)/2)])/2};
+const sum=(a,k)=>a.reduce((s,r)=>s+r[k],0);
+const group=(a,key)=>Array.from(new Set(a.map(key)));
+const study=r=>r.pair+"-"+r.panel;
+const studies=group(rows,study).sort((a,b)=>Object.keys(labels).indexOf(a.split("-")[1])-Object.keys(labels).indexOf(b.split("-")[1]));
+const mode=r=>r.rate?n(r.rate)+"/s"+(r.burst>1?" · bursts of "+r.burst:" · steady"):"Closed loop";
+const setup=r=>[mode(r),r.lanes+" lanes",r.driver_workers+" generator workers",r.route==="/echo"?r.response_bytes/1024+" KiB":r.route].join(" · ");
+const change=(x,y)=>x===0?(y===0?0:null):100*(y/x-1);
+const tint=(v,k)=>v===null||Math.abs(v)<0.005?"":(v>0)===(k==="goodput")?"pos":"neg";
+function buildOptions(el,options){el.replaceChildren(...options.map(([value,title])=>new Option(title,value)))}
+for(const r of rows){r.user=r.web_user_us/r.correct;r.sys=r.web_sys_us/r.correct}
+$("inventory").textContent=n(group(rows,r=>r.pair).length)+" guest pair"+(group(rows,r=>r.pair).length>1?"s":"")+" · "+n(rows.length)+" trials · "+n(sum(rows,"offered"))+" arrivals";
+buildOptions($("study"),studies.map(k=>{const r=rows.find(x=>study(x)===k);return [k,"Pair "+r.pair+"  /  "+(labels[r.panel]||r.panel)]}));
+buildOptions($("metric"),metrics.map(([key,title])=>[key,title]));
+let selections=[];
+function chooseStudy(){
+ const subset=rows.filter(r=>study(r)===$("study").value);
+ selections=[];
+ for(const series of group(subset,r=>r.series)){
+  const rr=subset.filter(r=>r.series===series);
+  for(const [x,y] of [["T","U"],["TI","UI"],["T","T1"],["T","AA"],["U","UU"],["TP4","UP4"],["TP4","T"],["UP4","U"]]){
+   const a=rr.filter(r=>r.arm===x).sort((a,b)=>a.block-b.block),b=rr.filter(r=>r.arm===y).sort((a,b)=>a.block-b.block);
+   if(!a.length||!b.length)continue;
+   if(a.length!==b.length||a.some((r,i)=>r.block!==b[i].block))throw Error("Unmatched blocks");
+   const r=a[0];
+   const spec=["quick","duration"].includes(r.panel)?n(r.rate)+"/s · "+r.seconds+" s":r.panel==="width"?r.lanes+" lanes · "+r.driver_workers+" generator workers":r.panel==="headroom"?r.driver_workers+" generator workers":["transfer","transfer8"].includes(r.panel)?r.response_bytes/1024+" KiB":r.rate?mode(r)+(["lanes","bounded"].includes(r.panel)?" · "+r.lanes+" lanes":""):r.lanes+" lanes";
+   const label=k=>arms[k]+(r.panel==="upstream"&&["T","U"].includes(k)?" · 8 price":"");
+   selections.push({a,b,x:label(x),y:label(y),title:spec+"  /  "+label(y)+" vs "+label(x)})
+  }
+ }
+ buildOptions($("contrast"),selections.map((s,i)=>[i,s.title]));
+ $("settings").hidden=selections.length<2;
+ $("settings").open=["quick","duration","pressure","knee","bounded","lanes","headroom","transfer","transfer8","pulse","upstream","width","sustained"].includes(subset[0].panel);
+ draw();
+}
+const avg=(a,key)=>median(a.map(r=>r[key]));
+const delta=(a,b,key)=>a.map((r,i)=>change(r[key],b[i][key]));
+const effect=values=>values.includes(null)?null:median(values);
+const delivered=r=>!r.rate||(!r.dropped&&!r.errors&&r.goodput>=r.rate*.99);
+const repeat=b=>["AA","UU"].includes(b[0].arm);
+function deliveryCheck(a,b,eligible){
+ const panel=$("sensitivity"), count=eligible.filter(Boolean).length;
+ panel.hidden=count===a.length;
+ if(panel.hidden){panel.replaceChildren();return}
+ const failed=a.filter((_,i)=>!eligible[i]).map(r=>r.block+1);
+ const reason="Block"+(failed.length>1?"s ":" ")+failed.join(", ")+" missed the delivery requirement. Both arms need zero drops and errors and at least 99% in-window delivery.";
+ if(!count){panel.textContent=reason+" No pair qualified. The measurements below describe the work each arm accepted.";return}
+ const cols=metrics.slice(0,4);
+ const effects=cols.map(([key])=>{
+  const all=delta(a,b,key);
+  return [effect(all),effect(all.filter((_,i)=>eligible[i]))];
+ });
+ const flips=effects.map(([full,part],i)=>full*part<0?cols[i][1]:null).filter(Boolean);
+ const tr=(label,j)=>"<tr><td>"+label+"</td>"+effects.map(c=>'<td class="'+(c[0]*c[1]<0?"flip":"")+'">'+pct(c[j])+'</td>').join("")+"</tr>";
+ panel.innerHTML="<b>Delivery sensitivity</b> · "+reason+'<div class="scroll"><table><thead><tr><th>Paired changes</th>'+cols.map(c=>"<th>"+c[1]+"</th>").join("")+"</tr></thead><tbody>"+tr("All "+a.length+" blocks",0)+tr(count+(count===1?" qualifying block":" qualifying blocks"),1)+"</tbody></table></div>"+(flips.length?"Direction changes for "+flips.join(", ")+". ":"")+"The smaller sample is descriptive. Keep the failed blocks in view.";
+}
+const passed=arm=>arm.filter(r=>!r.checks.length).length+"/"+arm.length;
+function capacityNote(all){
+ const box=$("gates");
+ box.hidden=all[0].checks===null;
+ if(box.hidden)return;
+ const issues=Array.from(new Set(all.flatMap(r=>r.checks)));
+ const reasons={delivery:"delivery shortfall",variation:"goodput CV above 3%",driver:"driver CPU at least 80%",price:"price CPU at least 80%",NIC:"NIC use at least 50%",ENA:"incomplete or exceeded network limits","no probe":"no independent link measurement",link:"link margin no greater than 2×"};
+ box.className="note"+(issues.length?" warn":"");
+ box.textContent=passed(all)+" windows passed the stability and headroom checks. "+(issues.length?"Review "+issues.map(k=>reasons[k]).join(", ")+".":"Check for additional gains from more lanes or driver workers before calling this a peak.");
+}
+const row=(name,a,b)=>`<tr><td>${name}</td><td>${a}</td><td>${b}</td></tr>`;
+const header=(x,y,last="")=>`<thead><tr><th>Measure</th><th>${x}</th><th>${y}</th>${last}</tr></thead>`;
+function metric(key){$("metric").value=key;draw()}
+function comparisonTable(){
+ const cols=["web_cpu_us","latency_p99_us","latency_p999_us","goodput"];
+ const loss=arm=>{
+  const lost=sum(arm,"dropped");
+  if(!lost)return "0%";
+  const v=100*lost/sum(arm,"offered");
+  return v<.01?"&lt;0.01%":n(v,2)+"%";
+ };
+ $("allrows").innerHTML="<thead><tr><th>Workload and comparison</th><th>CPU Δ</th><th>p99 Δ</th><th>p99.9 Δ</th><th>Goodput Δ</th><th>Goodput /s</th><th>Dropped</th></tr></thead><tbody>"+selections.map(({a,b,title},i)=>{
+  const active=Number($("contrast").value)===i;
+  const changes=cols.map(k=>{
+   const v=effect(delta(a,b,k));
+   const color=(repeat(b)||[...a,...b].some(r=>!delivered(r)))?"":tint(v,k);
+   return '<td class="'+color+'">'+pct(v)+'</td>';
+  }).join("");
+  return '<tr class="'+(active?"active":"")+'"><td><button type="button" data-choice="'+i+'" aria-pressed="'+active+'">'+title+'</button></td>'+changes+'<td>'+n(avg(a,"goodput"))+' → '+n(avg(b,"goodput"))+'</td><td>'+loss(a)+' → '+loss(b)+'</td></tr>';
+ }).join("")+"</tbody>";
+}
+$("allrows").onclick=e=>{
+ const btn=e.target.closest("button[data-choice]");
+ if(btn){
+  $("contrast").value=btn.dataset.choice;
+  draw();
+  $("allrows").querySelector('[aria-pressed="true"]').focus({preventScroll:true});
+ }
+};
+function historyPlot(){
+ const {a,b,x,y}=selections[Number($("contrast").value)];
+ const block=$("window").value, secs=a[0].seconds;
+ const names=[x,y], colors=["#7655ad","#006853"];
+ const samples=[a,b].map(arm=>block==="all"?arm:[arm[Number(block)]]);
+ const ticks=Array.from({length:secs},(_,i)=>i);
+ const all=samples.flat().flatMap(r=>r.per_second);
+ const top=Math.max(...all), bottom=Math.min(...all);
+ // Keep a minimum two percent span, even for a near-perfect fixed rate.
+ const mid=(top+bottom)/2, pad=Math.max((top-bottom)*.57,mid*.01,1);
+ const hi=Math.ceil(mid+pad), lo=Math.max(0,Math.floor(mid-pad));
+ const px=i=>80+i*890/Math.max(1,secs-1), py=v=>180-(v-lo)*160/(hi-lo);
+ const line=vals=>vals.map((v,i)=>px(i)+","+py(v)).join(" ");
+ let g='<svg viewBox="0 0 1000 218" role="img" aria-label="Correct replies in each second, excluding drain">';
+ for(const v of [lo,Math.round((lo+hi)/2),hi]){
+  g+='<line x1="80" x2="970" y1="'+py(v)+'" y2="'+py(v)+'" stroke="#d4deda"/><text x="70" y="'+(py(v)+4)+'" text-anchor="end">'+n(v)+'</text>';
+ }
+ for(const i of ticks)g+='<text x="'+px(i)+'" y="205" text-anchor="middle">'+(i+1)+'s</text>';
+ samples.forEach((arm,j)=>{
+  const med=ticks.map(i=>median(arm.map(r=>r.per_second[i])));
+  if(arm.length>1)for(const r of arm)g+='<polyline points="'+line(r.per_second)+'" fill="none" stroke="'+colors[j]+'" opacity=".19" stroke-width="1.6"/>';
+  g+='<polyline points="'+line(med)+'" fill="none" stroke="'+colors[j]+'" stroke-width="2.8" '+(j?'stroke-dasharray="8 5"':"")+'/>';
+  med.forEach((v,i)=>{g+='<circle cx="'+px(i)+'" cy="'+py(v)+'" r="3" fill="'+colors[j]+'"><title>'+names[j]+', second '+(i+1)+' · '+n(v,v%1?1:0)+'</title></circle>'});
+ });
+ $("history").innerHTML=g+"</svg>";
+ $("keys").innerHTML=names.map((name,j)=>'<span><i style="background:'+colors[j]+'"></i>'+name+(j?" · dashed":" · solid")+'</span>').join("");
+ $("stability").textContent=(block==="all"&&a.length>1?"Bold lines show per-second medians. Faint lines show individual trials. ":"")+"Observed range "+n(bottom)+" to "+n(top)+" replies/s. The vertical scale follows this selection and excludes drain.";
+ $("counts").innerHTML="<thead><tr><th>Block · arm</th>"+ticks.map(i=>"<th>"+(i+1)+"s</th>").join("")+"</tr></thead><tbody>"+samples.flatMap((arm,j)=>arm.map(r=>"<tr><td>"+(r.block+1)+" · "+names[j]+"</td>"+r.per_second.map(v=>"<td>"+n(v)+"</td>").join("")+"</tr>")).join("")+"</tbody>";
+}
+function draw(){
+ const {a,b,x,y}=selections[Number($("contrast").value)];
+ comparisonTable();
+ const r=a[0], all=[...a,...b], selected=$("metric").value;
+ const key=$("study").value+"-"+$("contrast").value;
+ if($("window").dataset.for!==key){
+  buildOptions($("window"),[["all","All blocks"],...a.map((r,i)=>[i,"Block "+(r.block+1)])]);
+  $("window").dataset.for=key;
+ }
+ historyPlot();
+ $("heading").textContent=y+" vs "+x;
+ $("conditions").textContent=setup(r)+" · "+r.seconds+" s windows · "+r.generator_cpus+" generator CPUs"+(r.route==="/echo"?"": " · "+group(all,v=>v.price_workers).join(" → ")+" price workers");
+ $("blocks").textContent=a.length+" block"+(a.length>1?"s":"")+" · "+n(sum(all,"correct"))+" validated";
+ const failures=sum(all,"dropped")+sum(all,"errors");
+ const short=all.some(z=>z.rate>0&&z.goodput<z.rate*.99);
+ const eligible=a.map((r,i)=>delivered(r)&&delivered(b[i]));
+ const paint=(v,k)=>repeat(b)||!eligible.every(Boolean)?"":tint(v,k);
+ deliveryCheck(a,b,eligible);
+ const warning=$("warning");
+ capacityNote(all);
+ warning.className="note"+(failures||short||a.length<4?" warn":"");
+ const issues=[
+  ["busy","rejected on busy lanes"],["expired","expired before dispatch"],["broken","dropped on broken connections"],["errors","failed"]
+ ].filter(([k])=>sum(all,k)).map(([k,label])=>n(sum(all,k))+" "+label);
+ if(short)issues.push("in-window delivery below 99%");
+ warning.textContent=failures||short?"Delivery warning · "+issues.join(" · ")+". Latency percentiles include only validated replies. Check the share of offered work completed within 5 ms.":a.length<4?"Exploratory sample. Fewer than four matched blocks.":r.rate===0?"Concurrency-limited run. Compare in-window goodput and check generator and network headroom.":"All scheduled arrivals validated. "+n(sum(all,"deadline_misses"))+" exceeded 5 ms. "+n(sum(all,"drained"))+" completed during drain.";
+ $("cards").innerHTML=metrics.slice(0,4).map(([key,title,unit,d])=>{
+  const value=effect(delta(a,b,key));
+  return `<button data-key="${key}" aria-pressed="${selected===key}"><span class="kicker">${title}</span><span class="value ${paint(value,key)}">${pct(value)}</span><small>${n(avg(a,key),d)} → ${n(avg(b,key),d)} ${unit}</small></button>`
+ }).join("");
+ $("details").innerHTML=header(x,y,"<th>Paired Δ</th>")+"<tbody>"+metrics.map(([key,title,unit,d])=>{
+  const value=effect(delta(a,b,key));
+  return `<tr class="${selected===key?"active":""}"><td><button data-key="${key}">${title}</button> <span class="sub">${unit}</span></td><td>${n(avg(a,key),d)}</td><td>${n(avg(b,key),d)}</td><td class="${paint(value,key)}">${pct(value)}</td></tr>`
+ }).join("")+"</tbody>";
+ const totals=[["offered","Offered"],["admitted","Admitted"],["sent","Sent"],["correct","Validated"],["dropped","Dropped"],["errors","Errors"],["late_starts","Started after 5 ms"],["deadline_misses","Later than 5 ms"],["drained","Drained"]];
+ const timely=arm=>n(100*(sum(arm,"correct")-sum(arm,"deadline_misses"))/sum(arm,"offered"),4)+"%";
+ const peaks=[["gen_pct","Generator CPU"],["price_pct","Price CPU"],["nic_pct","NIC baseline"]];
+ const peak=(a,k)=>n(Math.max(...a.map(v=>v[k])),1)+"%";
+ const margin=a=>a.every(r=>r.probe_margin!==null)?n(Math.min(...a.map(r=>r.probe_margin)),2)+"×":"Unmeasured";
+ const variability=a=>n(Math.max(...a.map(r=>r.goodput_cv_pct)),3)+"%";
+ const checked=a=>a.every(r=>r.network_checked)?"Clear":"Check";
+ $("health").innerHTML=header(x,y)+totals.map(([key,name])=>row(name,n(sum(a,key)),n(sum(b,key)))).join("")+row("On time / offered",timely(a),timely(b))+peaks.map(([key,name])=>row(name,peak(a,key),peak(b,key))).join("")+row("Network limits",checked(a),checked(b))+row("Measured link margin",margin(a),margin(b))+row("Highest goodput CV",variability(a),variability(b));
+ if(r.checks!==null)$("health").insertAdjacentHTML("beforeend",row("Capacity checks passed",passed(a),passed(b)));
+ const changes=delta(a,b,selected), med=effect(changes);
+ const limit=Math.max(.1,...changes.map(Math.abs));
+ $("delta").textContent="Median paired change "+pct(med)+". Each row compares "+y+" with "+x+".";
+ $("plot").innerHTML=changes.map((v,i)=>{
+  const width=Math.abs(v)/limit*50;
+  const color=repeat(b)||!eligible[i]?"#607480":tint(v,selected)==="pos"?"#00775e":"#b64f2c";
+  return `<div class="row"><span>Block ${i+1}</span><div class="axis"><i class="bar" style="background:${color};left:${v<0?50-width:50}%;width:${width}%"></i></div><b>${pct(v)}</b></div>`
+ }).join("")+`<div class="scale"><span></span><div><span>${pct(-limit)}</span><span>0</span><span>${pct(limit)}</span></div></div>`;
+ const noise=effect(changes.map(v=>v===null?null:Math.abs(v)));
+ const favorable=changes.filter((v,i)=>eligible[i]&&tint(v,selected)==="pos").length;
+ const count=eligible.filter(Boolean).length;
+ $("range").textContent=repeat(b)?"Same binary. Median absolute change "+(noise===null?"unavailable":n(noise,2)+"%")+".":!count?"All blocks missed delivery.":favorable+" of "+count+(count===a.length?" blocks":" qualifying blocks")+" favored the candidate on this metric.";
+ const [,name,unit,d]=metrics.find(m=>m[0]===selected);
+ $("blockdesc").textContent=name+" ("+unit+"). The last column counts replies later than 5 ms in baseline then comparison order.";
+ $("blocktable").innerHTML='<thead><tr><th>Block</th><th>'+x+'</th><th>'+y+'</th><th>Late replies</th></tr></thead><tbody>'+a.map((r,i)=>'<tr><td>'+(i+1)+(eligible[i]?"":" · failed")+'</td><td>'+n(r[selected],d)+'</td><td>'+n(b[i][selected],d)+'</td><td>'+n(r.deadline_misses)+' → '+n(b[i].deadline_misses)+'</td></tr>').join("")+'</tbody>';
+ const parts=arm=>phases.map(([key])=>arm.reduce((v,r)=>v+r["tail_mean_"+key+"_us"]*r.tail_n,0)/sum(arm,"tail_n"));
+ const times=[parts(a),parts(b)];
+ $("tails").innerHTML=times.map((arr,i)=>{
+  let total=arr.reduce((a,b)=>a+b);
+  return `<div class="line"><b>${i?y:x}</b><small>Mean ${n(total,1)} µs</small></div><div class="stack">`+arr.map((v,j)=>`<span title="${phases[j][1]} · ${n(v,2)} µs" style="width:${v/total*100}%;background:${phases[j][2]}"></span>`).join("")+"</div>"
+ }).join("");
+ $("legend").innerHTML=phases.map(([,name,color])=>`<span><i style="background:${color}"></i>${name}</span>`).join("");
+ $("tailtable").innerHTML=header(x,y)+phases.map(([,name],i)=>row(name,n(times[0][i],2)+" µs",n(times[1][i],2)+" µs")).join("")+row("Median waiting share",n(avg(a,"tail_waited_pct"),1)+"%",n(avg(b,"tail_waited_pct"),1)+"%");
+}
+document.addEventListener("click",e=>{const btn=e.target.closest("button[data-key]");if(btn){metric(btn.dataset.key);if(btn.closest("#cards"))document.querySelector('#cards [data-key="'+btn.dataset.key+'"]').focus()}});
+$("window").onchange=historyPlot;
+$("metric").onchange=draw;
+$("study").onchange=chooseStudy;
+$("contrast").onchange=draw;
+document.querySelector("form").onreset=e=>{e.preventDefault();$("metric").selectedIndex=0;$("study").selectedIndex=0;chooseStudy()};
+chooseStudy();
+</script>
+</main></body></html>

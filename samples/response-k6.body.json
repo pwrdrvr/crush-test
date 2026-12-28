@@ -136,7 +136,7 @@
       "run"
     ],
     "env": {
-      "TARGET_URL": "https://lambdadispatch.ghpublic.pwrdrvr.com/ping"
+      "TARGET_URL": "https://service.example.com/ping"
     },
     "testProfile": {}
   }

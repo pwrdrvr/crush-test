@@ -1,4 +1,39 @@
-# Crush Test: Regionally Accurate Load Testing with AWS Lambda
+# Crush Test
+
+## Off-host HTTP benchmarks
+
+Measure a service from a separate, reserved client. The native HTTP/1.1
+driver records intended arrival, producer release, first write attempt and
+validated completion per request. Compare paired windows offline or use
+private Lambda workers for short bursts from several source addresses.
+
+```sh
+# Python 3.11+ and Rust 1.88+. No AWS credentials needed.
+python3 bench/install.py
+export PATH="$HOME/.local/bin:$PATH"
+crush-test plan quick
+crush-test profile steady > steady.json
+crush-test check steady.json
+```
+
+* [Install and deploy](bench/GUIDE.md) covers private configuration, the EC2
+  launcher interface and the optional reusable Lambda pool. This path uses
+  the AWS CLI and CloudFormation without CDK.
+* [Measurement protocol](bench/README.md) covers the driver, open-loop and
+  capacity panels, fixture adapters, trace replay and recovery.
+* [Unslow example and results](bench/results/README.md) includes the
+  [offline viewer](bench/results/explore.html) and redacted tables.
+
+Keep private AWS configuration on the controller or in a private infrastructure
+repository. Push and pull request checks run without AWS deployment credentials.
+The legacy CDK smoke test is a manual main-branch workflow. To enable it,
+configure the `ghpublic` environment and set three repository variables.
+Use `GHPUBLIC_AWS_ACCOUNT_ID` for the dedicated public testing account,
+`GHPUBLIC_ROLE_NAME` for its deployment role and `GHPUBLIC_SMOKE_URL` for
+an approved HTTPS test endpoint. Restrict that account’s OIDC role to this
+repository and environment. Keep private accounts outside this trust relationship.
+
+## Original oha and k6 Lambda tools
 
 Crush Test enables you to run high-performance load tests (using [`oha`](https://github.com/hatoo/oha) or [`k6`](https://k6.io/)) directly from AWS Lambda, in the same AWS Region as your deployed service. This is especially useful when running performance tests as part of CI/CD (e.g., GitHub Actions), allowing you to avoid the network variability and latency of running tests from external runners.
 

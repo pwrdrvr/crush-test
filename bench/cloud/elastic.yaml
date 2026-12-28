@@ -1,0 +1,88 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Private, invocation-only Crush Test driver. No provisioned concurrency or public endpoint.
+Parameters:
+  Vpc:
+    Type: AWS::EC2::VPC::Id
+  Subnet:
+    Type: AWS::EC2::Subnet::Id
+  DriverLayer:
+    Type: String
+  MemoryMB:
+    Type: Number
+    AllowedValues: [2048, 4096]
+    Default: 4096
+  Function:
+    Type: String
+    Default: crush-test-driver-v2
+Resources:
+  WorkerGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref Vpc
+      GroupDescription: No service access outside a timed private trial
+      SecurityGroupEgress:
+        - { IpProtocol: tcp, FromPort: 1, ToPort: 1, CidrIp: 127.0.0.1/32 }
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${Function}
+      RetentionInDays: 7
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: NetworkAndLogs
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt Logs.Arn
+              - Effect: Allow
+                Action:
+                  - ec2:CreateNetworkInterface
+                  - ec2:DescribeNetworkInterfaces
+                  - ec2:DescribeSubnets
+                  - ec2:DeleteNetworkInterface
+                  - ec2:AssignPrivateIpAddresses
+                  - ec2:UnassignPrivateIpAddresses
+                Resource: '*'
+              - Effect: Deny
+                Action: 'ec2:*'
+                Resource: '*'
+                Condition:
+                  ArnEquals:
+                    lambda:SourceFunctionArn: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${Function}
+  Worker:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Ref Function
+      Architectures: [x86_64]
+      Description: Bounded native HTTP driver for private Crush Test trials
+      Runtime: python3.13
+      Handler: index.handler
+      Code:
+        ZipFile: |
+          from crush_runtime import handler
+      Layers: [!Ref DriverLayer]
+      Role: !GetAtt Role.Arn
+      VpcConfig:
+        SecurityGroupIds: [!Ref WorkerGroup]
+        SubnetIds: [!Ref Subnet]
+      MemorySize: !Ref MemoryMB
+      Timeout: 100
+      Environment:
+        Variables:
+          CRUSH_TRIAL: ''
+          CRUSH_TARGET: ''
+Outputs:
+  WorkerGroup:
+    Value: !Ref WorkerGroup
+  Function:
+    Value: !Ref Worker
