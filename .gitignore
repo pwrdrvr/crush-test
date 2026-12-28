@@ -15,3 +15,6 @@ __pycache__/
 /bench/**/fleet.json
 /bench/**/deployment.json
 /bench/**/events.gz
+
+# Native controller
+/target/

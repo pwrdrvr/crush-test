@@ -77,11 +77,20 @@ def release_id(folder):
     return digest.hexdigest()[:20]
 
 
-def install(prefix):
+def managed(command):
+    if not command.is_file():
+        return False
+    with command.open("rb") as f:
+        return f.read(len(MARKER)) == MARKER.encode()
+
+
+def install(prefix, command_name="crush-test"):
+    if command_name not in ("crush-test", "crush-test-study"):
+        raise ValueError("unexpected command name")
     bin_dir = prefix / "bin"
     releases = prefix / "share/crush-test/releases"
-    command = bin_dir / "crush-test"
-    if command.is_symlink() or (command.exists() and not command.read_text().startswith(MARKER)):
+    command = bin_dir / command_name
+    if command.is_symlink() or (command.exists() and not managed(command)):
         raise ValueError("refusing to overwrite an unrelated executable")
     bin_dir.mkdir(exist_ok=True, parents=True)
     releases.mkdir(exist_ok=True, parents=True)
@@ -117,6 +126,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--prefix", type=Path, default=Path.home() / ".local")
     parser.add_argument("--offline", action="store_true", help="use cached Cargo dependencies")
+    parser.add_argument(
+        "--command",
+        choices=("crush-test", "crush-test-study"),
+        default="crush-test",
+        help="use crush-test-study alongside the native client",
+    )
     args = parser.parse_args()
     if sys.version_info < (3, 11):  # noqa: UP036 - the installer also runs on older systems.
         parser.error("Python 3.11+ required")
@@ -133,7 +148,7 @@ def main():
         cwd=ROOT,
         check=True,
     )
-    command = install(args.prefix.expanduser().resolve())
+    command = install(args.prefix.expanduser().resolve(), args.command)
     print(f"Installed {command}", flush=True)
     subprocess.run([command, "--version"], check=True)
 

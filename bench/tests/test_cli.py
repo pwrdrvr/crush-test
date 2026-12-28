@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import cli
+import client_catalog
 import elastic
 import install
 import pool
@@ -106,6 +107,9 @@ class Interface(unittest.TestCase):
         ):
             fleet.network({"subnet": "wrong", "az": "az", "vpc": VPC})
 
+    def test_native_catalog_matches_pinned_study_inputs(self):
+        self.assertEqual((ROOT.parent / "src/catalog.json").read_text(), client_catalog.catalog())
+
     def test_installer_preserves_other_commands(self):
         with tempfile.TemporaryDirectory() as d:
             prefix = Path(d)
@@ -115,6 +119,12 @@ class Interface(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unrelated"):
                 install.install(prefix)
             self.assertEqual(command.read_text(), "other")
+            command.write_bytes(b"\xffnative")
+            with self.assertRaisesRegex(ValueError, "unrelated"):
+                install.install(prefix)
+            self.assertEqual(command.read_bytes(), b"\xffnative")
+            with self.assertRaisesRegex(ValueError, "unexpected command"):
+                install.install(prefix, "../elsewhere")
 
     @unittest.skipUnless((ROOT / "target/release/crush-driver").is_file(), "build --release first")
     def test_installed_command_in_an_unrelated_directory(self):
@@ -122,6 +132,9 @@ class Interface(unittest.TestCase):
             prefix = Path(d) / "prefix with 'spaces"
             command = install.install(prefix)
             self.assertEqual(install.install(prefix), command)
+            alternate = install.install(prefix, "crush-test-study")
+            self.assertEqual(alternate.name, "crush-test-study")
+            self.assertEqual(alternate.read_bytes(), command.read_bytes())
             releases = list((prefix / "share/crush-test/releases").iterdir())
             self.assertEqual(len(releases), 1)
             self.assertEqual(

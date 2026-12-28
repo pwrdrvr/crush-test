@@ -1,0 +1,186 @@
+use crush_test::{DOCS, SKILL, Study, catalog, profile};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{BufRead, BufReader, Write},
+    process::{Command, Stdio},
+};
+
+fn cli() -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_crush-test"));
+    c.env_remove("AWS_PROFILE").env("PATH", "");
+    c
+}
+
+fn exchange(command: &mut Command, requests: &[(&str, Value)]) -> Vec<Value> {
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    let mut replies = vec![];
+    for (id,(method,params)) in std::iter::once(&("initialize",json!({"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"client-tests","version":"1"}}))).chain(requests).enumerate(){
+        writeln!(input,"{}",json!({"jsonrpc":"2.0","method":method,"params":params,"id":id})).unwrap();
+        let mut line=String::new();
+        output.read_line(&mut line).unwrap();
+        let response:Value=serde_json::from_str(&line).unwrap();
+        assert_eq!(response["id"],id);
+        replies.push(response);
+        if id==0{writeln!(input,"{}",json!({"jsonrpc":"2.0","method":"notifications/initialized"})).unwrap();}
+    }
+    drop(input);
+    assert!(child.wait().unwrap().success());
+    assert_eq!(output.lines().count(), 0);
+    replies
+}
+
+#[test]
+fn offline_stdio_serves_the_complete_skill_and_runs_without_a_path() {
+    let folder = tempfile::tempdir().unwrap();
+    let uri = "skill://crush-test/SKILL.md";
+    let plan: Value = serde_json::from_str(profile("steady").unwrap()).unwrap();
+    let replies = exchange(
+        cli().current_dir(folder.path()).arg("mcp"),
+        &[
+            ("skills/list", json!({})),
+            ("skills/get", json!({"uri":uri})),
+            ("resources/list", json!({})),
+            ("resources/read", json!({"uri":uri})),
+            (
+                "resources/read",
+                json!({"uri":"skill://crush-test/references/client.md"}),
+            ),
+            ("resources/read", json!({"uri":"file:///etc/hosts"})),
+            ("prompts/list", json!({})),
+            ("prompts/get", json!({"name":"crush-test"})),
+            ("tools/list", json!({})),
+            ("tools/call", json!({"name":"crush_test_skill"})),
+            (
+                "tools/call",
+                json!({"name":"crush_test_profile","arguments":{"name":"steady"}}),
+            ),
+            (
+                "tools/call",
+                json!({"name":"crush_test_check","arguments":{"plan":plan}}),
+            ),
+            (
+                "tools/call",
+                json!({"name":"crush_test_plan","arguments":{"panels":["quick"]}}),
+            ),
+            (
+                "tools/call",
+                json!({"name":"crush_test_check","arguments":{"plan":{}}}),
+            ),
+            ("tools/call", json!({"name":"crush_test_identity"})),
+            (
+                "tools/call",
+                json!({"name":"crush_test_skill","arguments":{"path":"references/client.md"}}),
+            ),
+        ],
+    );
+    let r = |i: usize| &replies[i]["result"];
+    assert_eq!(r(0)["serverInfo"]["name"], "crush-test");
+    assert_eq!(r(1)["skills"][0]["uri"], uri);
+    assert_eq!(r(2)["skill"], r(1)["skills"][0]);
+    assert_eq!(r(3)["resources"].as_array().unwrap().len(), 2);
+    assert_eq!(r(4)["contents"][0]["text"], SKILL);
+    assert_eq!(r(5)["contents"][0]["text"], DOCS);
+    assert!(replies[6]["error"].is_object());
+    assert_eq!(r(7)["prompts"][0]["name"], "crush-test");
+    assert_eq!(r(8)["messages"][0]["content"]["text"], SKILL);
+    assert_eq!(r(9)["tools"].as_array().unwrap().len(), 5);
+    assert_eq!(r(10)["structuredContent"]["markdown"], SKILL);
+    assert_eq!(r(11)["structuredContent"], plan);
+    assert_eq!(r(12)["structuredContent"]["scheduled"], 100000);
+    assert_eq!(r(13)["structuredContent"]["trials"], 32);
+    assert_eq!(r(14)["isError"], true);
+    assert!(replies[15]["error"].is_object());
+    assert_eq!(r(16)["structuredContent"]["markdown"], DOCS);
+    assert!(folder.path().read_dir().unwrap().next().is_none());
+}
+
+#[test]
+fn explicit_aws_flag_enables_discovery_without_per_call_profile_selection() {
+    let result = exchange(
+        cli().env("AWS_PROFILE", "inherited").args([
+            "mcp",
+            "--allow-aws",
+            "--aws-profile",
+            "chosen",
+        ]),
+        &[
+            ("tools/list", json!({})),
+            (
+                "tools/call",
+                json!({"name":"crush_test_identity","arguments":{"profile":"other"}}),
+            ),
+            ("tools/call", json!({"name":"crush_test_doctor"})),
+        ],
+    );
+    assert_eq!(result[1]["result"]["tools"].as_array().unwrap().len(), 6);
+    assert!(result[2]["error"].is_object());
+    assert_eq!(
+        result[3]["result"]["structuredContent"]["aws_profile_source"],
+        "flag"
+    );
+    assert!(!format!("{result:?}").contains("chosen"));
+    let status = cli().args(["mcp", "--allow-aws"]).output().unwrap();
+    assert!(!status.status.success() && status.stdout.is_empty());
+    let output = cli()
+        .env("AWS_PROFILE", "lab")
+        .arg("doctor")
+        .output()
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()["aws_profile_source"],
+        "environment"
+    );
+}
+
+#[test]
+fn pinned_estimates_and_validation() {
+    for panel in catalog().into_keys() {
+        let s = Study {
+            panels: vec![panel],
+            ..Study::default()
+        };
+        assert!(s.estimate(2.5).unwrap()["trials"].as_u64().unwrap() > 0);
+    }
+    for bad in ["quick", "duration", "missing"] {
+        assert!(
+            Study {
+                panels: vec!["quick".into(), bad.into()],
+                ..Study::default()
+            }
+            .estimate(2.5)
+            .is_err()
+        );
+    }
+    let quick = cli().args(["plan", "quick"]).output().unwrap();
+    let v: Value = serde_json::from_slice(&quick.stdout).unwrap();
+    assert_eq!(
+        v,
+        json!({"elastic_trials":0,"measured_and_admin_s":1094,"plans":{"quick":"074b1b91e45063bd117b845e3c50c17388ab46bf29147f1463e8c3c4ba9d05d5"},"reserve_usd":3.62,"schedule_estimate_s":1494,"trace_reserve_bytes":954097152,"trials":32})
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("profile with spaces.json");
+    for name in crush_test::PROFILES {
+        let generated = cli().args(["profile", name]).output().unwrap();
+        assert_eq!(generated.stdout, profile(name).unwrap().as_bytes());
+        fs::write(&path, generated.stdout).unwrap();
+        let output = cli().arg("check").arg(&path).output().unwrap();
+        assert!(output.status.success());
+    }
+    fs::write(&path, "{}").unwrap();
+    assert!(
+        !cli()
+            .arg("check")
+            .arg(&path)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+}

@@ -44,28 +44,38 @@ repository and open `bench/results/explore.html` in a browser. It works offline.
 
 ## Try it offline
 
-You need Python 3.11+, Git, and Rust 1.88+ with Cargo, on macOS or Linux. You do
-not need an AWS account. The first build downloads Rust crates. After that, these
-commands make no network calls and send no load.
+The native CLI and stdio MCP server use Rust 1.100.1. Install once from a
+trusted checkout. Planning and trace replay work without Python or AWS credentials.
 
 ```sh
 git clone https://github.com/pwrdrvr/crush-test.git
 cd crush-test
-python3 bench/install.py
-export PATH="$HOME/.local/bin:$PATH"
-
-crush-test doctor                      # check local prerequisites
+cargo +1.100.1 install --locked --path .
+crush-test doctor
 crush-test profile steady > steady.json
-crush-test check steady.json           # validate and hash a load plan
-crush-test plan quick                  # estimate time, disk and cost of a study
-crush-test verify bench/results        # recheck the published tables
+crush-test check steady.json
+crush-test plan quick
 ```
 
-`crush-test --help` lists the offline and cloud commands separately.
+`check` validates the profile and prints its digest. `plan quick` estimates
+the time, disk space and cost reserve for a separate, fixed 32-trial study.
+Neither sends load. To analyze an existing trace use
+`crush-test diagnose PLAN TRACE`.
+
+## Connect an agent
+
+Start `crush-test mcp` over stdio. The server includes the operator skill
+at `skill://crush-test/SKILL.md` and exposes it through `crush_test_skill`.
+It runs offline by default. [Client setup](CLIENT.md) covers the embedded
+tools and optional read-only AWS checks with a profile selected at startup.
 
 ## Run it in the cloud
 
-**These runs create AWS resources and cost money.** Cloud commands take
+**These runs create AWS resources and cost money.** The separate Python
+study controller runs the full suite and verifies multi-pair reports. Install
+it alongside the native client with `python3 bench/install.py --command crush-test-study`.
+Use `crush-test-study verify bench/results` to check the published report.
+Cloud commands take
 `--config NAME`, which points to a private file outside this repository. The
 [operator guide](bench/GUIDE.md) covers setup, cost guards and cleanup.
 
@@ -102,6 +112,8 @@ flowchart LR
 - **Rust driver** ([`bench/src`](bench/src)). Holds persistent connections, sends
   requests on schedule, validates replies and writes a compact trace. It also
   replays and diagnoses saved traces.
+- **Rust client** ([`src`](src)). Plans studies, validates profiles, replays traces
+  and serves the bundled skill and tools over stdio.
 - **Python controller** ([`bench/cli.py`](bench/cli.py)). Plans studies, manages
   the guests, collects traces after each window and builds the reports.
 - **Service adapter** ([`bench/unslow`](bench/unslow)). Prepares the example

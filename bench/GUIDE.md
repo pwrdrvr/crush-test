@@ -8,6 +8,12 @@ reserved, instrumented generator in this comparison.
 
 ## Install or upgrade
 
+This guide covers the Python study controller. When using the
+[native Rust client](../CLIENT.md) alongside it, add
+`--command crush-test-study` to each installation command below. Use
+`crush-test-study` for the controller examples throughout this guide.
+The two installations share private configuration files.
+
 Use Python 3.11+, Git, and Rust 1.88+ with Cargo on macOS or Linux.
 From a trusted checkout of Crush Test, run
 
