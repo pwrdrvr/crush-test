@@ -1,175 +1,138 @@
 # Crush Test
 
-## Off-host HTTP benchmarks
+Crush Test compares HTTP servers under the same intended load, with the load
+generator on a different machine from the server.
 
-Measure a service from a separate, reserved client. The native HTTP/1.1
-driver records intended arrival, producer release, first write attempt and
-validated completion per request. Compare paired windows offline or use
-private Lambda workers for short bursts from several source addresses.
+A server and its load generator compete for CPU when they share a machine. A
+client that waits for each reply before sending the next can also hide the delay
+it was meant to measure. Crush Test runs a native Rust driver on its own guest,
+can fix every arrival time in advance, and records what happened to each request.
+
+For each request the driver records when it was due, when it was released, when
+it was first written, and when the reply was validated byte for byte. A Python
+controller runs the variants in balanced, paired blocks, then replays the raw
+traces to build the report.
+
+## Example: Tokio and Unslow
+
+The included study compares two Rust schedulers, stock Tokio and
+[Unslow](https://github.com/pwrdrvr/unslow), running the same basket-pricing
+service. Each request runs eight tasks and calls a separate price service. The
+server and the driver each had their own 16-vCPU c7a.4xlarge guest.
+
+At 125,000 requests/s over 128 persistent connections:
+
+| Median of eight 30 s windows | Tokio | Unslow | Median paired change |
+| --- | ---: | ---: | ---: |
+| Server CPU per correct reply | 48.67 µs | 38.35 µs | −21.4% |
+| p99 latency | 2,632 µs | 437 µs | −83.2% |
+| p99.9 latency | 3,484 µs | 760 µs | −78.3% |
+
+Latency runs from the intended arrival time to the validated reply. All 60
+million requests in these windows returned the correct bytes.
+
+**The result depends on the load and the work.** At 50,000 requests/s, Unslow used
+7.6% more CPU on the same route. On a route that does the work inline, it used
+17.4% more at 125,000 requests/s. The CPU advantage appeared between 87,500 and
+100,000 requests/s:
+
+![Paired changes in server CPU and p99 latency by offered rate](bench/results/crossover.svg)
+
+Read the [full results](bench/results/README.md) for the repeat runs, noise
+checks, overload tests and a stopped transfer test. To explore the data, clone the
+repository and open `bench/results/explore.html` in a browser. It works offline.
+
+## Try it offline
+
+You need Python 3.11+, Git, and Rust 1.88+ with Cargo, on macOS or Linux. You do
+not need an AWS account. The first build downloads Rust crates. After that, these
+commands make no network calls and send no load.
 
 ```sh
-# Python 3.11+ and Rust 1.88+. No AWS credentials needed.
+git clone https://github.com/pwrdrvr/crush-test.git
+cd crush-test
 python3 bench/install.py
 export PATH="$HOME/.local/bin:$PATH"
-crush-test plan quick
+
+crush-test doctor                      # check local prerequisites
 crush-test profile steady > steady.json
-crush-test check steady.json
+crush-test check steady.json           # validate and hash a load plan
+crush-test plan quick                  # estimate time, disk and cost of a study
+crush-test verify bench/results        # recheck the published tables
 ```
 
-* [Install and deploy](bench/GUIDE.md) covers private configuration, the EC2
-  launcher interface and the optional reusable Lambda pool. This path uses
-  the AWS CLI and CloudFormation without CDK.
-* [Measurement protocol](bench/README.md) covers the driver, open-loop and
-  capacity panels, fixture adapters, trace replay and recovery.
-* [Unslow example and results](bench/results/README.md) includes the
-  [offline viewer](bench/results/explore.html) and redacted tables.
+`crush-test --help` lists the offline and cloud commands separately.
 
-Keep private AWS configuration on the controller or in a private infrastructure
-repository. Push and pull request checks run without AWS deployment credentials.
-The legacy CDK smoke test is a manual main-branch workflow. To enable it,
-configure the `ghpublic` environment and set three repository variables.
-Use `GHPUBLIC_AWS_ACCOUNT_ID` for the dedicated public testing account,
-`GHPUBLIC_ROLE_NAME` for its deployment role and `GHPUBLIC_SMOKE_URL` for
-an approved HTTPS test endpoint. Restrict that account’s OIDC role to this
-repository and environment. Keep private accounts outside this trust relationship.
+## Run it in the cloud
 
-## Original oha and k6 Lambda tools
+**These runs create AWS resources and cost money.** Cloud commands take
+`--config NAME`, which points to a private file outside this repository. The
+[operator guide](bench/GUIDE.md) covers setup, cost guards and cleanup.
 
-Crush Test enables you to run high-performance load tests (using [`oha`](https://github.com/hatoo/oha) or [`k6`](https://k6.io/)) directly from AWS Lambda, in the same AWS Region as your deployed service. This is especially useful when running performance tests as part of CI/CD (e.g., GitHub Actions), allowing you to avoid the network variability and latency of running tests from external runners.
+| Mode | Use it to | What you supply |
+| --- | --- | --- |
+| Dedicated EC2 pair | Compare server CPU, latency and throughput | An AWS network, plus your own [launcher and reservation system](bench/GUIDE.md#ec2-launcher-contract) |
+| Private Lambda pool (optional) | Send short bursts from up to four source groups | A one-time [pool deployment](bench/GUIDE.md#optional-lambda-pool), plus a running EC2 pair as the target |
 
----
+Use the EC2 pair for comparisons. Lambda workers have no reserved CPU, so their
+timings describe the traffic source as well as the server.
 
-## 📊 Architecture Overview
+The published pilot covered 450 comparison windows on five guest pairs. It cost
+an estimated $6.93 at list prices.
+
+## How it works
 
 ```mermaid
-flowchart TD
-    GHA[GitHub Actions Runner<br>us-east-1] -- "aws lambda invoke" --> LAMBDA[Crush Test Lambda<br>us-east-2]
-    LAMBDA -- "HTTP(s) test" --> SERVICE[Tested Service<br>us-east-2]
+flowchart LR
+    C["Python controller<br>your machine"]
+    subgraph D["Driver guest"]
+        R["Rust driver"]
+        P["Mock price service"]
+    end
+    subgraph S["Server guest"]
+        W["Service under test"]
+    end
+    C -- "control over SSM" --> D
+    C -- "control over SSM" --> S
+    R -- "scheduled HTTP requests" --> W
+    W -- "price lookup" --> P
+    R -- "checksummed traces" --> C
 ```
 
-- **GitHub Actions Runner** (in `us-east-1`) uses the AWS CLI to invoke the Crush Test Lambda.
-- **Crush Test Lambda** (in `us-east-2`) runs the load test tool in the same region as the service under test, ensuring the lowest and most consistent RTT.
+- **Rust driver** ([`bench/src`](bench/src)). Holds persistent connections, sends
+  requests on schedule, validates replies and writes a compact trace. It also
+  replays and diagnoses saved traces.
+- **Python controller** ([`bench/cli.py`](bench/cli.py)). Plans studies, manages
+  the guests, collects traces after each window and builds the reports.
+- **Service adapter** ([`bench/unslow`](bench/unslow)). Prepares the example
+  service at a pinned revision for off-host testing.
 
----
+The driver has three load modes. **Queued** makes late requests wait for their
+connection. **Bounded** drops a request if its connection is busy. **Capacity**
+sends the next request as soon as a connection is free.
 
-## 🚀 Quick Start
+## Limitations
 
-| Resource                | Location / Link                                                                                 |
-|-------------------------|-------------------------------------------------------------------------------------------------|
-| CDK Construct README    | [packages/cdk-construct/README.md](./packages/cdk-construct/README.md)                          |
-| CDK Construct API Docs  | [packages/cdk-construct/API.md](./packages/cdk-construct/API.md)                                |
+- The driver sends plain HTTP/1.1 `POST` requests to private addresses. It has no
+  TLS, HTTP/2 or public-endpoint support.
+- The only complete cloud study is the Unslow basket service. Another service
+  needs its own adapter, expected responses and server counters.
+- The EC2 launcher and reservation system are not included.
+- A plan is limited to 512 connections, 120 seconds and 250,000 scheduled
+  requests/s. These are safety limits, not promised throughput.
+- Separate guests do not prove separate physical hosts.
+- Small p99.9 differences may be noise. At 125,000 requests/s, the median
+  difference between back-to-back runs of the same Unslow binary was 23% to 48%,
+  depending on the protocol.
 
-### Install the CDK Construct
+## Documentation
 
-```sh
-npm install @pwrdrvr/crush-test-cdk
-# or
-yarn add @pwrdrvr/crush-test-cdk
-```
+- [Operator guide](bench/GUIDE.md): installation, AWS setup and running a study
+- [Measurement reference](bench/README.md): panels, metrics, trace format and recovery
+- [Results](bench/results/README.md): the full example study and its data
+- [Legacy oha and k6 Lambda tools](docs/legacy-oha-k6.md): the original 2025 CDK
+  construct, `@pwrdrvr/crush-test-cdk`
 
----
+## License
 
-## 🧩 Example: Invoking Crush Test Lambda from GitHub Actions
-
-You can invoke the Lambda from a GitHub Actions runner (or any machine with AWS CLI access):
-
-```sh
-aws lambda invoke \
-  --cli-read-timeout 120 \
-  --function-name <your-lambda-name> \
-  --payload '{"tool":"k6","args":["run"],"env":{"TARGET_URL":"https://service.example.com/route"},"testProfile":{"base64Content":"<base64-encoded-k6-script>"},"labels":{"gha_run":"123","test":"api"}}' \
-  response-k6.json
-```
-
-- **tool**: `"k6"` or `"oha"`
-- **args**: Arguments for the tool (e.g., `["run","-"]` for k6)
-- **stdin**: For k6, provide the test script as a base64-encoded string (see below)
-- **labels**: Any key-value pairs; echoed back in the response for easy identification
-
-#### Encoding a k6 Profile as Base64
-
-```sh
-base64 -w 0 my-k6-script.js
-```
-
-Then use the output as the value for `"stdin"` in your payload.
-
-#### Example k6 Invocation
-
-```sh
-aws lambda invoke \
-  --function-name <your-lambda-name> \
-  --payload '{"tool":"k6","args":["run"],"env":{"TARGET_URL":"https://service.example.com/route"},"testProfile":{"base64Content":"<base64-encoded-k6-script>"},"labels":{"gha_run":"123","test":"api"}}' \
-  response-k6.json
-```
-
-#### Example oha Invocation
-
-```sh
-aws lambda invoke \
-  --function-name <your-lambda-name> \
-  --payload '{"tool":"oha","args":["-n","1000","-c","20","https://service.example.com/route"],"env":{"TOKIO_WORKER_THREADS":"1"},"labels":{"gha_run":"123","test":"api"}}' \
-  response-oha.json
-```
-
----
-
-## 🏷️ Label Echoing
-
-Any labels you include in the `labels` field of your payload are echoed back in the Lambda's response. This makes it easy to correlate response files with the requests that generated them, especially when running multiple tests in parallel.
-
----
-
-## ⚠️ CPU Limit and CPU Throttling
-
-**Important:**  
-Take care to avoid hitting the CPU limit of the Lambda function. If the Lambda is throttled due to CPU exhaustion, the timing and accuracy of your performance tests will be impacted. For best results, allocate sufficient memory (and thus CPU) to your Lambda function for your expected test load.
-
----
-
-## 📦 Example Responses
-
-Example response files for both oha and k6 are provided:
-
-- [samples/response-oha.json](./samples/response-oha.json)
-- [samples/response-k6.json](./samples/response-k6.json)
-
-Example responses with body extracted and `JSON.parse`d are also provided:
-
-- [samples/response-oha.body.json](./samples/response-oha.body.json)
-- [samples/response-k6.body.json](./samples/response-k6.body.json)
-
-The structure of these responses is defined by the output of:
-- `oha -j` (for oha)
-- `k6 --summary-export` (for k6)
-
-**Caveats:**
-- Time values in k6's output are in **milliseconds (ms)**.
-- Time values in oha's output are in **seconds**.
-
-You may find these scripts useful for parsing or post-processing the returned results:
-- [scripts/extract-body.js](./scripts/extract-body.js)
-- [scripts/trim-precision.js](./scripts/trim-precision.js)
-
----
-
-## 📝 License
-
-MIT License. See [LICENSE](./packages/cdk-construct/LICENSE) for details.
-
-# Latest Smoke Test Results
-
-<!-- perf-table:start -->
-
-### 🚀 Performance Test Results
-
-| Metric | Deploy Oha | Deploy K6 | Deploy Packaged Oha | Deploy Packaged K6 |
-|--------|-----------:|----------:|--------------------:|-------------------:|
-| Total Requests | 10 | 1,190 | 10 | 1,596 |
-| Overall RPS | 2,135.9 | 396.3 | 2,059.9 | 531.3 |
-| Min Response Time (ms) | 1.75 | 1.72 | 2.37 | 2.27 |
-| p50 Response Time (ms) | 6.03 | 4.27 | 6.53 | 3.89 |
-| p90 Response Time (ms) | 19.18 | 584.51 | 22.40 | 6.28 |
-| p95 Response Time (ms) | 32.89 | 839.39 | 29.99 | 8.63 |
-
-<!-- perf-table:end -->
+MIT. See [LICENSE](packages/cdk-construct/LICENSE).

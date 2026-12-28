@@ -1,6 +1,6 @@
 # @pwrdrvr/crush-test-cdk
 
-> **Looking for the full project documentation? See the [project root README](../../README.md).**
+> **Legacy.** This construct deploys the original oha and k6 Lambda. See its [usage guide](https://github.com/pwrdrvr/crush-test/blob/main/docs/legacy-oha-k6.md), or the [project README](https://github.com/pwrdrvr/crush-test#readme) for the current off-host benchmark tool.
 
 A CDK construct for deploying the Crush Test Lambda, enabling you to run high-performance load tests (using [`oha`](https://github.com/hatoo/oha) or [`k6`](https://k6.io/)) directly from AWS Lambda.
 
