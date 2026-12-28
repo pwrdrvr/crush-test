@@ -299,9 +299,12 @@ impl Client {
                 f["FunctionName"] == name
                     && matches!(f["State"].as_str(), Some("Active" | "Inactive"))
                     && f["LastUpdateStatus"] == "Successful"
-                    && f["Runtime"] == "python3.13"
+                    && matches!(
+                        (f["Runtime"].as_str(), f["Handler"].as_str()),
+                        (Some("python3.13"), Some("index.handler"))
+                            | (Some("provided.al2023"), Some("bootstrap"))
+                    )
                     && f["Architectures"] == json!(["x86_64"])
-                    && f["Handler"] == "index.handler"
                     && f["Timeout"] == 100
                     && f["Environment"]
                         == json!({"Variables":{"CRUSH_TRIAL":"","CRUSH_TARGET":""}})
@@ -316,6 +319,7 @@ impl Client {
                 .context("missing layer")?;
             signatures.insert((
                 layer.to_owned(),
+                f["Runtime"].clone(),
                 f["MemorySize"].as_u64().context("missing memory")?,
             ));
             let result = self
@@ -338,7 +342,7 @@ impl Client {
             );
         }
         ensure!(signatures.len() == 1, "inconsistent worker signatures");
-        let (arn, memory) = signatures.into_iter().next().context("empty pool")?;
+        let (arn, runtime, memory) = signatures.into_iter().next().context("empty pool")?;
         let prefix = format!(
             "arn:{partition}:lambda:{}:{}:layer:{}:",
             c.region,
@@ -359,7 +363,7 @@ impl Client {
         ensure!(
             layer["LayerVersionArn"] == arn
                 && contains(&layer["CompatibleArchitectures"], &json!("x86_64"))
-                && contains(&layer["CompatibleRuntimes"], &json!("python3.13")),
+                && contains(&layer["CompatibleRuntimes"], &runtime),
             "layer runtime mismatch"
         );
         let digest = STANDARD.decode(
@@ -369,7 +373,7 @@ impl Client {
         )?;
         ensure!(digest.len() == 32, "archive digest size");
         Ok(
-            json!({"sources":c.count(),"idle":true,"ready":inactive==0,"inactive_sources":inactive,
+            json!({"runtime":runtime,"sources":c.count(),"idle":true,"ready":inactive==0,"inactive_sources":inactive,
             "memory_mb":memory,"memory_matches_config":memory==c.memory_mb.unwrap_or(4096),
             "layer_version":number,"archive_sha256":digest.iter().map(|b|format!("{b:02x}")).collect::<String>()}),
         )

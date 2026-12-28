@@ -8,50 +8,30 @@ reserved, instrumented generator in this comparison.
 
 ## Install or upgrade
 
-This guide covers the Python study controller. When using the
-[native Rust client](../CLIENT.md) alongside it, add
-`--command crush-test-study` to each installation command below. Use
-`crush-test-study` for the controller examples throughout this guide.
-The two installations share private configuration files.
-
-Use Python 3.11+, Git, and Rust 1.88+ with Cargo on macOS or Linux.
-From a trusted checkout of Crush Test, run
+Use Rust 1.100.1 and Cargo. From a trusted checkout run
 
 ```sh
-python3 bench/install.py
-export PATH="$HOME/.local/bin:$PATH"
+cargo +1.100.1 install --locked --path .
 crush-test --version
 crush-test doctor
 crush-test profile steady > steady.json
 crush-test check steady.json
 crush-test plan quick
+crush-test verify bench/results
 crush-test docs reference
 ```
 
-For SDK calls or S3 checkpoints, create an environment and install with its
-interpreter. Keep that environment available while using this installation.
-
-```sh
-VENV="$HOME/.local/share/crush-test/venv"
-python3 -m venv "$VENV"
-"$VENV/bin/python" -m pip install boto3
-"$VENV/bin/python" bench/install.py
-```
-
-The installer builds the local driver with Cargo.lock, checks a sample plan,
-then switches the launcher in `~/.local/bin` to a self-contained copy of the
-source and driver in `~/.local/share/crush-test/releases`. Use `--prefix DIR`
-for another location or `--offline` after `cargo fetch --locked` in `bench/`.
-Rerun the installer after an upgrade. Local install, planning, checking,
-reporting and replay require no AWS credentials. The CLI delegates comparison
-windows to the exact same client build in every arm.
+Add Cargo's bin directory to PATH if necessary. To upgrade from a script
+installation check which executable your shell selects. Repeat the install
+after each update. Use `--offline` with a populated Cargo cache. The installed
+controller embeds the guest sources, profiles, reporting templates, operator
+guide and [MCP skill](../CLIENT.md). Use Git to stage the pinned application.
+Planning, reporting and trace replay need no AWS credentials.
 
 ## Private AWS configuration
 
-Use `crush-test doctor` from any checkout to find local configuration names.
-When `local_guide` is true, see `~/.config/crush-test/README.md` for the
-operator's instructions. `crush-test --config study doctor` also checks
-the configuration and launcher offline. Verify live placement separately.
+Run `crush-test --config study doctor` from any directory for an offline
+configuration check. Verify live placement separately.
 
 Use an AWS CLI v2 profile authorized for the intended account. No account
 configuration belongs in this repository. Private deployments run from the
@@ -89,7 +69,7 @@ Stack names ending in `-2`, `-3` and `-4` are reserved for worker slots.
 The CLI sets both AWS region environment variables for the fleet launcher
 and derives the layer ARN partition from the verified caller identity.
 Choose a subnet in the same AZ as the test guests. Use one controller
-at a time per pool. Keep the AWS CLI, optional SDK and fleet launcher on
+at a time per pool. Keep the AWS CLI and fleet launcher on
 the same profile. No public HTTP endpoint or SSH ingress is required.
 
 ## Optional Lambda pool
@@ -100,7 +80,7 @@ the musl target and a musl linker to prepare a release from `bench/`.
 
 ```sh
 rustup target add x86_64-unknown-linux-musl
-cargo build --release --locked --target x86_64-unknown-linux-musl
+cargo +1.100.1 build --bins --release --locked --target x86_64-unknown-linux-musl
 crush-test pool package --binary target/x86_64-unknown-linux-musl/release/crush-driver --out driver.zip
 ```
 
@@ -109,13 +89,25 @@ builder's output. An alternative on an already reserved pair is
 `crush-test --config study elastic build "$STATE"`, which produces
 `$STATE/driver.zip` on the controller. Keep the trusted release ZIP private.
 The archive check verifies the file layout, ELF architecture, absence of a
-dynamic loader and matching Python handler. It cannot establish provenance.
+dynamic loader and presence of both `bootstrap` and `bin/crush-driver`. It
+cannot establish provenance. The bootstrap runs on `provided.al2023`.
 
 ```sh
-crush-test --config study pool deploy driver.zip         # read-only comparison
-crush-test --config study pool deploy driver.zip --apply # publish changes
-crush-test --config study pool status                    # read-only check
+crush-test --config study pool deploy driver.zip
+# Only on approval to create or migrate a pool
+crush-test --config study pool deploy driver.zip --bucket "$BUCKET" --apply
+crush-test --config study pool status
 ```
+
+The preview is read-only. First creation or migration from a legacy pool
+requires an existing versioned S3 bucket in the same account and region.
+Grant GetBucketLocation, GetBucketVersioning, PutObject and GetObjectVersion
+with checksums, plus any applicable KMS permissions. S3 holds an inert
+`crush-test/<stack>/placeholder.zip`. Lambda loads both executables from
+the layer. Keep the pinned object versions (including noncurrent versions)
+and layers for rollback. Later updates can reuse the pinned object with
+`pool deploy driver.zip --apply`. Migrate before using native worker trials.
+Finish any interrupted legacy trials with their original controller first.
 
 The deployment uses AWS CLI, CloudFormation and a Lambda layer. It needs
 permission to describe the subnet and security groups, read stacks and
@@ -201,7 +193,7 @@ For an independent replication, replace `--source "$UNSLOW"` with
 `--reuse "$PREVIOUS_STATE"` to use the same checked artifacts. Specify
 `--compare-lambda` at planning and execution to also time four short Lambda
 bursts once the dedicated measurements finish. This requires four installed
-sources and boto3.
+native sources.
 
 ### EC2 launcher contract
 
@@ -221,7 +213,7 @@ The Unslow panels assume two Linux x86-64 On-Demand c7a.4xlarge guests,
 a one-hour independent expiry guard, IMDSv2, a single delete-on-termination
 disk, a common private subnet and only the specified base group at boot.
 Provide Ubuntu with the `ubuntu` user, SSM, EC2 Instance Connect, OpenSSH,
-Python 3.11+, Rust, build tools, ENA counters, and access to the pinned
+curl, rustup, Rust 1.100.1, build tools, ENA counters and access to the pinned
 dependencies. The controller needs the Session Manager plugin, OpenSSH,
 quota and placement reads, temporary peer group management, SSM and
 Instance Connect. S3 transfers additionally need regional short-lived
@@ -235,7 +227,7 @@ private bucket access. The guest receives only per-object signed PUTs.
   Keep every adapter's dynamic response checks and hashes with the fixture.
 * **Tokio leases**. Keep the split fixture's dynamic lease client and
   32 persistent lanes. Use `crush-test lease-report --help` for the offline
-  arrival audit with the matching fixture module on `PYTHONPATH`.
+  arrival audit of the original window JSON and arrivals CSV.
 * **Rayon search**. Keep its route oracle and split controller. Record
   per-arrival release and write attempts in the client before computing
   phase percentiles. Aggregates cannot generate missing timestamps.

@@ -17,7 +17,7 @@ struct Args {
     /// Private configuration name or TOML file. Loaded once at startup.
     #[arg(long, global = true)]
     config: Option<String>,
-    /// Profile for read-only AWS calls. Overrides AWS_PROFILE and the configuration.
+    /// Profile for AWS calls. Overrides AWS_PROFILE and the configuration.
     #[arg(long, global = true)]
     aws_profile: Option<String>,
     #[command(subcommand)]
@@ -25,13 +25,25 @@ struct Args {
 }
 
 #[derive(Subcommand)]
-enum Pool {
-    /// Check deployment, placement, idle access and layer consistency (read-only).
-    Status,
-}
-
-#[derive(Subcommand)]
 enum Command {
+    /// Verify an exported study and optionally create a portable archive.
+    Verify(crush_test::verify::Verify),
+    /// Replay and export a fresh multi-pair report.
+    Report(crush_test::report::Report),
+    /// Control optional native Lambda workers on a reserved pair.
+    Elastic(crush_test::elastic::Elastic),
+    /// Inspect checkpoints, validation and generator headroom.
+    Inspect(crush_test::inspect::Inspect),
+    /// Validate a split-service scheduler archive.
+    LeaseReport(crush_test::inspect::LeaseReport),
+    /// Recompute deadline counts from audited arrivals.
+    Deadlines(crush_test::inspect::Deadlines),
+    /// Audit Lambda worker evidence and export timings.
+    WorkerReport(crush_test::workers::WorkerReport),
+    /// Run a pinned set of panels under one exclusive two-guest reservation.
+    Suite(crush_test::study::Suite),
+    /// Stage, execute, recover or audit one panel.
+    Experiment(crush_test::study::Experiment),
     /// Manage the dedicated pair under a two-unit reservation.
     Fleet(crush_test::fleet::Fleet),
     /// Show offline diagnostics without revealing private identifiers.
@@ -73,17 +85,17 @@ enum Command {
     },
     /// Read the embedded client guide.
     Docs {
-        #[arg(value_parser=["reference"])]
+        #[arg(value_parser=["reference","operator"])]
         section: Option<String>,
     },
     /// Print the skill embedded in the MCP server.
     Skill,
     /// Verify the selected AWS identity without printing account or profile names.
     Identity,
-    /// Inspect the optional worker pool.
+    /// Package, inspect, wake or deploy the optional Lambda worker pool.
     Pool {
         #[command(subcommand)]
-        action: Pool,
+        action: crush_test::pool::Pool,
     },
     /// Serve MCP on stdin/stdout. Cloud tools are opt-in.
     Mcp {
@@ -102,7 +114,22 @@ fn read(path: PathBuf) -> Result<Plan> {
 async fn main() -> Result<()> {
     let args = Args::parse();
     let client = Client::load(args.config.as_deref(), args.aws_profile)?;
+    if matches!(
+        args.command,
+        Command::Fleet(_) | Command::Suite(_) | Command::Experiment(_)
+    ) {
+        crush_test::study::handle_signals();
+    }
     let output = match args.command {
+        Command::Verify(v) => v.run()?,
+        Command::Report(r) => r.run(&client)?,
+        Command::Elastic(e) => e.run(&client).await?,
+        Command::Inspect(i) => return i.run(),
+        Command::LeaseReport(i) => return i.run(),
+        Command::Deadlines(d) => return d.run(&client),
+        Command::WorkerReport(w) => w.run(&client)?,
+        Command::Suite(s) => s.run(&client).await?,
+        Command::Experiment(e) => e.run(&client).await?,
         Command::Fleet(f) => f.run(&client).await?,
         Command::Doctor => client.doctor(),
         Command::Panels => json!(catalog().keys().collect::<Vec<_>>()),
@@ -144,17 +171,15 @@ async fn main() -> Result<()> {
             )?);
         }
         Command::Docs { section } => {
-            return Ok(io::stdout().write_all(if section.is_some() {
-                include_bytes!("../bench/README.md").as_slice()
-            } else {
-                DOCS.as_bytes()
+            return Ok(io::stdout().write_all(match section.as_deref() {
+                Some("reference") => crush_test::REFERENCE.as_bytes(),
+                Some("operator") => crush_test::OPERATOR.as_bytes(),
+                _ => DOCS.as_bytes(),
             })?);
         }
         Command::Skill => return Ok(io::stdout().write_all(SKILL.as_bytes())?),
         Command::Identity => client.identity().await?,
-        Command::Pool {
-            action: Pool::Status,
-        } => client.status().await?,
+        Command::Pool { action } => action.run(&client).await?,
         Command::Mcp { allow_aws } => return mcp::serve(client, allow_aws).await,
     };
     writeln!(io::stdout(), "{output}")?;

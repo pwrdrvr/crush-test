@@ -41,4 +41,16 @@ Split due-to-release from release-to-send delay. High client lag can distort
 due-to-reply latency. Exclude windows with insufficient headroom and say why.
 Keep private state and identifiers out of reports.
 
+## Operate from the CLI
+
+Use `crush-test docs operator` for launch prerequisites, commands and cleanup.
+The installed Rust CLI owns the whole workflow. Verify source staging offline
+with `experiment stage`. Only run `suite` on an explicitly authorized budget
+with a fresh reservation and state directory. Keep the reservation until
+termination, disk deletion, access removal and checkpoint closure are verified.
+Use `inspect` for partial results and `report OUT STATE --audit --closed` to
+replay a complete study into a fresh export. Check it with `verify OUT`.
+Use `docs reference` for the exact panel and recovery contracts.
+
 Read `skill://crush-test/references/client.md` for commands and scope.
+The same resource directory contains `operator.md` and `measurement.md`.

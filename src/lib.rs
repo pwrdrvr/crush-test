@@ -19,6 +19,8 @@ use std::collections::BTreeMap;
 
 pub const SKILL: &str = include_str!("../skills/crush-test/SKILL.md");
 pub const DOCS: &str = include_str!("../CLIENT.md");
+pub const OPERATOR: &str = include_str!("../bench/GUIDE.md");
+pub const REFERENCE: &str = include_str!("../bench/README.md");
 pub const PROFILES: &[&str] = &["steady", "burst", "capacity"];
 
 pub fn profile(name: &str) -> Result<&'static str> {
@@ -85,7 +87,7 @@ impl Study {
                 };
                 volume += runs * (records * 34 + 65536);
                 count += runs;
-                // Preserve the Python study planner's order of floating point operations.
+                // Preserve the pilot study planner's order of floating point operations.
                 for _ in 0..runs {
                     seconds += duration as f64 + warmup as f64 / 1000.;
                     seconds += 2. + expected as f64 * 16. / if self.s3 { 20e6 } else { 0.75e6 };
@@ -108,5 +110,16 @@ impl Study {
         )
     }
 }
+pub mod audit;
+pub mod bundle;
+pub mod checkpoint;
+pub mod elastic;
 pub mod fleet;
+pub mod inspect;
+pub mod pool;
+pub mod remote;
+pub mod report;
 pub mod state;
+pub mod study;
+pub mod verify;
+pub mod workers;

@@ -6,10 +6,27 @@ use serde_json::{Value, json};
 
 const NAME: &str = "crush-test";
 const URI: &str = "skill://crush-test/SKILL.md";
-const GUIDE: &str = "skill://crush-test/references/client.md";
+
 const DESCRIPTION: &str =
     "Plan off-host HTTP comparisons, check load profiles and interpret arrival traces.";
-const FILES: [(&str, &str, &str); 2] = [(URI, "SKILL.md", SKILL), (GUIDE, "client.md", DOCS)];
+const FILES: [(&str, &str, &str); 4] = [
+    (URI, "SKILL.md", SKILL),
+    (
+        "skill://crush-test/references/client.md",
+        "references/client.md",
+        DOCS,
+    ),
+    (
+        "skill://crush-test/references/operator.md",
+        "references/operator.md",
+        crate::OPERATOR,
+    ),
+    (
+        "skill://crush-test/references/measurement.md",
+        "references/measurement.md",
+        crate::REFERENCE,
+    ),
+];
 type Context = RequestContext<RoleServer>;
 
 fn skill() -> Skill {
@@ -53,8 +70,8 @@ impl Server {
         let mut tools = vec![
             tool(
                 "crush_test_skill",
-                "Read the bundled off-host benchmark skill or its client reference.",
-                json!({"path":{"type":"string","enum":["SKILL.md","references/client.md"]}}),
+                "Read the bundled off-host benchmark skill or its client, operator and measurement guides.",
+                json!({"path":{"type":"string","enum":FILES.map(|(_,path,_)| path)}}),
                 &[],
                 false,
             ),
@@ -106,11 +123,17 @@ impl Server {
     }
     async fn run(&self, name: &str, args: Value) -> Result<Value> {
         match name {
-            "crush_test_skill" => match args.get("path").map(Value::as_str) {
-                None | Some(Some("SKILL.md")) => Ok(json!({"uri":URI,"markdown":SKILL})),
-                Some(Some("references/client.md")) => Ok(json!({"uri":GUIDE,"markdown":DOCS})),
-                _ => anyhow::bail!("unknown skill file"),
-            },
+            "crush_test_skill" => {
+                let path = match args.get("path") {
+                    None => "SKILL.md",
+                    Some(value) => value.as_str().unwrap_or_default(),
+                };
+                let Some((uri, _, markdown)) = FILES.iter().find(|(_, name, _)| *name == path)
+                else {
+                    anyhow::bail!("unknown skill file");
+                };
+                Ok(json!({"uri":uri,"markdown":markdown}))
+            }
             "crush_test_doctor" => Ok(self.client.doctor()),
             "crush_test_profile" => Ok(serde_json::from_str(profile(
                 args["name"].as_str().unwrap_or_default(),

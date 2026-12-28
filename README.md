@@ -9,7 +9,7 @@ it was meant to measure. Crush Test runs a native Rust driver on its own guest,
 can fix every arrival time in advance, and records what happened to each request.
 
 For each request the driver records when it was due, when it was released, when
-it was first written, and when the reply was validated byte for byte. A Python
+it was first written, and when the reply was validated byte for byte. The Rust
 controller runs the variants in balanced, paired blocks, then replays the raw
 traces to build the report.
 
@@ -45,7 +45,8 @@ repository and open `bench/results/explore.html` in a browser. It works offline.
 ## Try it offline
 
 The native CLI and stdio MCP server use Rust 1.100.1. Install once from a
-trusted checkout. Planning and trace replay work without Python or AWS credentials.
+trusted checkout. The same executable plans, controls and audits a study.
+The offline commands below need no AWS credentials.
 
 ```sh
 git clone https://github.com/pwrdrvr/crush-test.git
@@ -55,6 +56,7 @@ crush-test doctor
 crush-test profile steady > steady.json
 crush-test check steady.json
 crush-test plan quick
+crush-test verify bench/results
 ```
 
 `check` validates the profile and prints its digest. `plan quick` estimates
@@ -71,11 +73,7 @@ tools and optional read-only AWS checks with a profile selected at startup.
 
 ## Run it in the cloud
 
-**These runs create AWS resources and cost money.** The separate Python
-study controller runs the full suite and verifies multi-pair reports. Install
-it alongside the native client with `python3 bench/install.py --command crush-test-study`.
-Use `crush-test-study verify bench/results` to check the published report.
-Cloud commands take
+**These runs create AWS resources and cost money.** Cloud commands take
 `--config NAME`, which points to a private file outside this repository. The
 [operator guide](bench/GUIDE.md) covers setup, cost guards and cleanup.
 
@@ -94,7 +92,7 @@ an estimated $6.93 at list prices.
 
 ```mermaid
 flowchart LR
-    C["Python controller<br>your machine"]
+    C["Rust controller<br>your machine"]
     subgraph D["Driver guest"]
         R["Rust driver"]
         P["Mock price service"]
@@ -112,11 +110,12 @@ flowchart LR
 - **Rust driver** ([`bench/src`](bench/src)). Holds persistent connections, sends
   requests on schedule, validates replies and writes a compact trace. It also
   replays and diagnoses saved traces.
-- **Rust client** ([`src`](src)). Plans studies, validates profiles, replays traces
-  and serves the bundled skill and tools over stdio.
-- **Python controller** ([`bench/cli.py`](bench/cli.py)). Plans studies, manages
-  the guests, collects traces after each window and builds the reports.
-- **Service adapter** ([`bench/unslow`](bench/unslow)). Prepares the example
+- **Rust controller** ([`src`](src)). Plans studies, checks reservations, manages
+  the guests, collects traces, builds reports and serves the MCP tools and skill.
+- **Rust guest and Lambda worker** ([`bench/src/bin`](bench/src/bin)). The guest
+  collects placement and process evidence. The optional Lambda bootstrap runs
+  the driver against a short-lived private target.
+- **Service adapter** ([`src/bundle.rs`](src/bundle.rs)). Prepares the example
   service at a pinned revision for off-host testing.
 
 The driver has three load modes. **Queued** makes late requests wait for their

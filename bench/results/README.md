@@ -25,7 +25,7 @@ The EC2 comparison tables cover 450 windows on five guest pairs. Of 870,996,647 
 | [lambda.csv](lambda.csv) | An independently verified fanout, with observed address and port counts |
 | [transport.csv](transport.csv) | One transfer of a fixed, hash-verified checkpoint |
 
-From `bench/`, use `python3 verify_results.py results` to reconstruct trial accounting, profile hashes, paired effects and the HTML viewer from the published tables. Read the [operator guide](../README.md) for full raw replay, provisioning and cleanup. Private checkpoints contain machine and network identifiers and remain outside this export.
+From `bench/`, use `crush-test verify results` to reconstruct trial accounting, profile hashes, paired effects and the HTML viewer from the published tables. Read the [operator guide](../README.md) for full raw replay, provisioning and cleanup. Private checkpoints contain machine and network identifiers and remain outside this export.
 
 ## The high-load result
 
@@ -127,7 +127,7 @@ Spread of the paired effect is the median absolute deviation from its median, in
 
 The archive used 65,536 requests per high-load window, no warmed sockets and a different client clock. The new 10 s replication measured 1.25 million requests per window, with warmup before it. The off-host windows took longer than the archived ones. Estimates of variability changed along with window length, client, processors and load placement. There is no isolated estimate of the benefit of moving off-host.
 
-The [recalculated series](historical.csv) also include 50k and the inline controls. Use `python3 history.py "$UNSLOW" results` from `bench/` with a local clone containing the pinned archive. The script checks both source hashes and runs no services.
+The [recalculated series](historical.csv) also include 50k and the inline controls. The [pilot revision](https://github.com/pwrdrvr/crush-test/tree/22eb5c1/bench) preserves the original recalculation scripts.
 
 ## A faster way to screen CPU changes
 
@@ -317,7 +317,7 @@ On pair 5, with the pool already installed and the EC2 guests ready, four worker
 | 3 | SDK | 25.70 | 1,195 | 4,782 | 11 |
 | 4 | CLI | 34.35 | 3,805 | 19,896 | 127 |
 
-Reusing SDK connections cut the median time from **34.65 s to 25.90 s** in these two observations per path. Use `--sdk` for the short turnaround. Two repetitions cannot establish a change in request latency. The 16 new Lambda billing records totaled 577.4 GB-s, or about **$0.0024 per four-worker burst** for the Lambda portion alone. The server and off-server price fixture ran on the EC2 pair. Their cost is separate.
+Reusing SDK connections cut the median time from **34.65 s to 25.90 s** in these two observations per path. The current Rust controller uses the CLI path. Two repetitions cannot establish a change in request latency. The 16 new Lambda billing records totaled 577.4 GB-s, or about **$0.0024 per four-worker burst** for the Lambda portion alone. The server and off-server price fixture ran on the EC2 pair. Their cost is separate.
 
 Across the nine successful Lambda trials, 200,000 replies validated and 869 exceeded 5 ms. The deployed native Lambda executable is an x86-64 musl build, with SHA-256 `53fd67a02a018dd43f335e9266c86ac817c9583b0bdc191fffe2fcde3b1b12b4`. The EC2 benchmark uses a different Linux build.
 

@@ -1,38 +1,35 @@
 name: Off-host driver checks
 on:
   pull_request:
-    paths: ['bench/**', '.github/workflows/bench.yml']
+    paths: ['bench/**', 'src/**', 'tests/**', 'skills/**', 'Cargo.*', 'rust-toolchain.toml', 'CLIENT.md', '.github/workflows/bench.yml']
   push:
     branches: [main]
-    paths: ['bench/**', '.github/workflows/bench.yml']
+    paths: ['bench/**', 'src/**', 'tests/**', 'skills/**', 'Cargo.*', 'rust-toolchain.toml', 'CLIENT.md', '.github/workflows/bench.yml']
 permissions:
   contents: read
 jobs:
   contracts:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
-    defaults:
-      run:
-        working-directory: bench
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
-      - run: cargo +stable fetch --locked
-      - run: |
-          cargo +stable fmt --check
-          cargo +stable test --locked --offline
-          cargo +stable clippy --locked --offline --all-targets -- -D warnings
-          cargo +stable build --release --locked --offline
-          for plan in profiles/*.json; do target/release/crush-driver check "$plan"; done
-          python3 -m unittest discover -s tests
-          python3 install.py --offline --prefix "$RUNNER_TEMP/crush"
+      - run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
+      - name: Check controller, MCP, driver, guest and Lambda bootstrap
+        run: |
+          for manifest in Cargo.toml bench/Cargo.toml; do
+            cargo fetch --locked --manifest-path "$manifest"
+            cargo fmt --manifest-path "$manifest" --check
+            cargo test --manifest-path "$manifest" --locked --offline
+            cargo clippy --manifest-path "$manifest" --locked --offline --all-targets -- -D warnings
+          done
+      - name: Verify the installed CLI outside the source tree
+        run: |
+          cargo install --locked --offline --path . --root "$RUNNER_TEMP/crush"
           export PATH="$RUNNER_TEMP/crush/bin:$PATH"
-          crush-test verify results
+          for plan in bench/profiles/*.json; do crush-test check "$plan"; done
+          crush-test verify bench/results
           cd "$RUNNER_TEMP"
           crush-test plan smoke screen --s3
           crush-test profile burst > sample.json

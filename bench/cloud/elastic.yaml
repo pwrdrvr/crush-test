@@ -7,6 +7,12 @@ Parameters:
     Type: AWS::EC2::Subnet::Id
   DriverLayer:
     Type: String
+  CodeBucket:
+    Type: String
+  CodeKey:
+    Type: String
+  CodeVersion:
+    Type: String
   MemoryMB:
     Type: Number
     AllowedValues: [2048, 4096]
@@ -65,11 +71,14 @@ Resources:
       FunctionName: !Ref Function
       Architectures: [x86_64]
       Description: Bounded native HTTP driver for private Crush Test trials
-      Runtime: python3.13
-      Handler: index.handler
+      Runtime: provided.al2023
+      Handler: bootstrap
+      # An inert ZIP lets Lambda resolve /opt/bootstrap in the immutable driver layer.
+      # Retain pinned object and layer versions for stack updates and rollbacks.
       Code:
-        ZipFile: |
-          from crush_runtime import handler
+        S3Bucket: !Ref CodeBucket
+        S3Key: !Ref CodeKey
+        S3ObjectVersion: !Ref CodeVersion
       Layers: [!Ref DriverLayer]
       Role: !GetAtt Role.Arn
       VpcConfig:

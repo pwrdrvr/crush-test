@@ -78,13 +78,25 @@ fn offline_stdio_serves_the_complete_skill_and_runs_without_a_path() {
                 "tools/call",
                 json!({"name":"crush_test_skill","arguments":{"path":"references/client.md"}}),
             ),
+            (
+                "tools/call",
+                json!({"name":"crush_test_skill","arguments":{"path":"references/operator.md"}}),
+            ),
+            (
+                "resources/read",
+                json!({"uri":"skill://crush-test/references/measurement.md"}),
+            ),
+            (
+                "tools/call",
+                json!({"name":"crush_test_skill","arguments":{"path":"../private.toml"}}),
+            ),
         ],
     );
     let r = |i: usize| &replies[i]["result"];
     assert_eq!(r(0)["serverInfo"]["name"], "crush-test");
     assert_eq!(r(1)["skills"][0]["uri"], uri);
     assert_eq!(r(2)["skill"], r(1)["skills"][0]);
-    assert_eq!(r(3)["resources"].as_array().unwrap().len(), 2);
+    assert_eq!(r(3)["resources"].as_array().unwrap().len(), 4);
     assert_eq!(r(4)["contents"][0]["text"], SKILL);
     assert_eq!(r(5)["contents"][0]["text"], DOCS);
     assert!(replies[6]["error"].is_object());
@@ -98,6 +110,9 @@ fn offline_stdio_serves_the_complete_skill_and_runs_without_a_path() {
     assert_eq!(r(14)["isError"], true);
     assert!(replies[15]["error"].is_object());
     assert_eq!(r(16)["structuredContent"]["markdown"], DOCS);
+    assert_eq!(r(17)["structuredContent"]["markdown"], crush_test::OPERATOR);
+    assert_eq!(r(18)["contents"][0]["text"], crush_test::REFERENCE);
+    assert_eq!(r(19)["isError"], true);
     assert!(folder.path().read_dir().unwrap().next().is_none());
 }
 
