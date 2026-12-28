@@ -2,6 +2,8 @@
 
 import argparse
 import concurrent.futures
+import contextlib
+import fcntl
 import ipaddress
 import json
 import math
@@ -9,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -27,13 +30,20 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def write_json(path, row):
+def write_json(path, row, *, exclusive=False):
     temp = path.with_suffix(".tmp")
     with temp.open("w") as f:
         json.dump(row, f, indent=2)
         f.flush()
         os.fsync(f.fileno())
-    temp.replace(path)
+    if exclusive:
+        try:
+            # Claim the launch journal without replacing a racing writer.
+            os.link(temp, path)
+        finally:
+            temp.unlink()
+    else:
+        temp.replace(path)
 
 
 def load(path):
@@ -62,15 +72,26 @@ def aws(service, operation, *args, region=REGION):
     )
 
 
-def account():
+def identity():
     value = os.environ.get("CRUSH_ACCOUNT_ID", "")
     require(re.fullmatch(r"[a-z]{2}(-[a-z]+)+-[0-9]+", REGION), "set CRUSH_REGION")
     require(re.fullmatch(r"[0-9]{12}", value), "set CRUSH_ACCOUNT_ID")
+    require(os.environ.get("AWS_PROFILE"), "set AWS_PROFILE")
+    caller = aws("sts", "get-caller-identity")
+    require(value == caller["Account"], "account mismatch")
+    arn = caller.get("Arn", "").split(":", 5)
     require(
-        os.environ.get("AWS_PROFILE") and value == aws("sts", "get-caller-identity")["Account"],
-        "account mismatch",
+        len(arn) == 6
+        and arn[0] == "arn"
+        and re.fullmatch("aws(?:-[a-z0-9]+)*", arn[1])
+        and arn[4] == value,
+        "invalid caller ARN",
     )
-    return value
+    return value, arn[1]
+
+
+def account():
+    return identity()[0]
 
 
 def parallel(func, roles=ROLES):
@@ -268,12 +289,59 @@ def preflight(az):
     return base
 
 
-def up(root, az, remaining):
+@contextlib.contextmanager
+def claim(root):
+    """Serialize local launch through cleanup, including standalone fleet commands."""
+    descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError("state directory is in use") from exc
+        yield uuid.uuid4().hex
+    finally:
+        os.close(descriptor)
+
+
+def environment(data):
+    """Check deployment identity for recovery as well as live work, even after expiry."""
+    require(data["account"] == account() and data["region"] == REGION, "wrong account or region")
     require(
-        math.isfinite(remaining) and PAIR_RESERVE >= 2.50 and remaining >= PAIR_RESERVE + 1,
-        "insufficient budget reserve",
+        ALIAS
+        and SLOT_POOL
+        and data.get("fleet", ALIAS) == ALIAS
+        and data.get("slot_pool", SLOT_POOL) == SLOT_POOL,
+        "different fleet",
     )
-    require(not (root / "fleet.json").exists(), "use a fresh state directory")
+
+
+def expiration(grant, data=None):
+    # Never extend a recorded deadline by editing or refreshing a local receipt.
+    dates = [grant["expiresAt"]]
+    if "deadlineAt" in grant:
+        dates.append(grant["deadlineAt"])
+    if data and "grant_expires_ms" in data:
+        dates.append(data["grant_expires_ms"])
+    require(all(type(v) is int and v > 0 for v in dates), "invalid reservation deadline")
+    return min(dates)
+
+
+def reservation_id(grant):
+    return grant["resourceId"], grant["allocationId"]
+
+
+def independent_build(root, previous):
+    current = load(root / "grant.json")
+    if (previous / "grant.json").exists():
+        old = reservation_id(load(previous / "grant.json"))
+        require(old != reservation_id(current), "reused reservation")
+    if (previous / "fleet.json").exists():
+        info = load(previous / "fleet.json")
+        old = info.get("slot_pool", current["resourceId"]), info["allocation"]
+        require(old != reservation_id(current), "reused reservation")
+
+
+def launch_grant(root):
     grant = load(root / "grant.json")
     require(
         grant["outcome"] == "granted"
@@ -281,10 +349,32 @@ def up(root, az, remaining):
         and grant["resourceId"] == SLOT_POOL
         and grant["units"] == 2
         and grant["allocationId"]
-        and grant["expiresAt"] >= time.time() * 1000 + 3600000,
-        "need live two-unit lab grant with cleanup time",
+        and expiration(grant) >= time.time() * 1000 + 3600000,
+        "need live two-unit grant with cleanup time",
     )
+    return grant
+
+
+def check_window(root, data, required):
+    grant = load(root / "grant.json")
+    require(grant["resourceId"] == SLOT_POOL and reservation_matches(data, grant), "allocation")
+    cutoff = min(data["started"] + 53 * 60, expiration(grant, data) / 1000 - 180)
+    require(time.time() + required < cutoff, "reserved teardown window")
+
+
+def up(root, az, remaining, owner=None):
+    if owner is None:
+        with claim(root) as token:
+            return up(root, az, remaining, token)
+    require(
+        math.isfinite(remaining) and PAIR_RESERVE >= 2.50 and remaining >= PAIR_RESERVE + 1,
+        "insufficient budget reserve",
+    )
+    require(not (root / "fleet.json").exists(), "use a fresh state directory")
+    grant = launch_grant(root)
     base = preflight(az)
+    approved = account()
+    require(launch_grant(root) == grant, "grant changed during preflight")
     prefix = "crush-" + uuid.uuid4().hex[:16]
     hosts = {
         role: {"token": str(uuid.uuid4()), "az": az, "base": base, "name": prefix + "-" + role}
@@ -292,7 +382,9 @@ def up(root, az, remaining):
     }
     state = {
         "hosts": hosts,
-        "account": account(),
+        "account": approved,
+        "owner": owner,
+        "grant_expires_ms": expiration(grant),
         "region": REGION,
         "type": TYPE,
         "started": time.time(),
@@ -301,7 +393,7 @@ def up(root, az, remaining):
         "fleet": ALIAS,
         "reserve": PAIR_RESERVE,
     }
-    write_json(root / "fleet.json", state)
+    write_json(root / "fleet.json", state, exclusive=True)
 
     def launch(role):
         h = hosts[role]
@@ -343,22 +435,9 @@ def up(root, az, remaining):
 
 def verify(root, required=60):
     data = load(root / "fleet.json")
-    require(data["account"] == account() and data["region"] == REGION, "unexpected environment")
-    require(
-        data.get("fleet", ALIAS) == ALIAS and data.get("slot_pool", SLOT_POOL) == SLOT_POOL,
-        "different fleet",
-    )
-    require(time.time() + required < data["started"] + 53 * 60, "time held back for cleanup")
-    grant = load(root / "grant.json")
-    require(
-        grant["outcome"] == "granted"
-        and SLOT_POOL
-        and grant["resourceId"] == SLOT_POOL
-        and grant["allocationId"] == data["allocation"]
-        and grant["units"] == 2
-        and grant["expiresAt"] / 1000 > time.time() + required + 180,
-        "allocation",
-    )
+    environment(data)
+    require(not data.get("clean"), "closed fleet")
+    check_window(root, data, required)
     hosts = data["hosts"]
     placement(hosts)
     network(hosts["server"])
@@ -380,43 +459,85 @@ def verify(root, required=60):
     return data
 
 
-def down(root):
-    state = load(root / "fleet.json")
-    require(state["account"] == account() and state["region"] == REGION, "wrong account or region")
-    require(
-        state.get("fleet", ALIAS) == ALIAS and state.get("slot_pool", SLOT_POOL) == SLOT_POOL,
-        "different fleet",
-    )
+def down(root, owner=None):
+    if owner is None:
+        with claim(root):
+            return _down(root)
+    return _down(root, owner)
+
+
+def _down(root, owner=None):
+    journal = root / "fleet.json"
+    state = load(journal)
+    require(owner is None or state.get("owner") == owner, "different launch owner")
+    environment(state)
     hosts = state["hosts"]
+    require(set(hosts) == set(ROLES), "missing guest")
+    if state.get("clean"):
+        if state.get("closed") and all(
+            h.get("terminated") and h.get("disk_deleted") for h in hosts.values()
+        ):
+            return
+        state.pop("closed", None)
+        state["clean"] = False
+        write_json(journal, state)
+    lock = threading.Lock()
+
+    def persist(host, **fields):
+        with lock:
+            host.update(fields)
+            write_json(journal, state)
 
     def terminate(role):
         h = hosts[role]
-        i = find(h["token"])
-        if i is None:
-            require(h.get("terminated"), "no host found, reconcile launch token manually")
-            return
-        if h.get("id"):
-            require(h["id"] == i["InstanceId"], "token ownership mismatch")
-        if i["State"]["Name"] != "terminated":
-            launcher("down", ALIAS, "--client-token", h["token"])
-        i = find(h["token"])
-        require(i is not None and i["State"]["Name"] == "terminated", "termination unknown")
-        h["terminated"] = time.time()
-        if "volume" in h:
+        if not h.get("terminated"):
+            item = find(h["token"])
+            require(item, "no host found, reconcile launch token manually")
+            require(
+                item["InstanceId"] == h.get("id", item["InstanceId"]), "token ownership mismatch"
+            )
+            disks = [
+                m["Ebs"]["VolumeId"] for m in item.get("BlockDeviceMappings", []) if "Ebs" in m
+            ]
+            fields = {"id": item["InstanceId"]}
+            if disks:
+                require(
+                    len(disks) == 1 and disks[0] == h.get("volume", disks[0]), "unexpected disk"
+                )
+                fields["volume"] = disks[0]
+            # Persist any recovered disk ID before termination can remove the mapping.
+            persist(h, **fields)
+            if item["State"]["Name"] not in ("shutting-down", "terminated"):
+                launcher("down", ALIAS, "--client-token", h["token"])
+            for _ in range(40):
+                if item and item["State"]["Name"] == "terminated":
+                    break
+                item = find(h["token"])
+                if item:
+                    require(item["InstanceId"] == h["id"], "token ownership mismatch")
+                    if item["State"]["Name"] == "terminated":
+                        break
+                time.sleep(3)
+            require(item and item["State"]["Name"] == "terminated", "termination unknown")
+            persist(h, terminated=time.time())
+        # Retry this independently of the EC2 instance record's retention.
+        if not h.get("disk_deleted"):
+            require(h.get("volume"), "disk identity unknown, reconcile launch token manually")
             for _ in range(24):
                 if not aws(
                     "ec2", "describe-volumes", "--filters", "Name=volume-id,Values=" + h["volume"]
                 )["Volumes"]:
-                    h["disk_deleted"] = True
+                    persist(h, disk_deleted=True)
                     break
                 time.sleep(3)
             require(h.get("disk_deleted"), "disk still exists")
         print("Verified termination", role, flush=True)
 
-    try:
-        parallel(terminate)
-    finally:
-        write_json(root / "fleet.json", state)
+    parallel(terminate)
+    require(
+        all(h.get("terminated") and h.get("disk_deleted") for h in hosts.values()),
+        "missing disk or termination witness",
+    )
     for h in hosts.values():
         args = [
             "--filters",

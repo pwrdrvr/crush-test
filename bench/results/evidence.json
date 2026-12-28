@@ -5,7 +5,8 @@
     "summary.csv": "9dc4af79d44306b44fc0e063405f2cbc181de903e92a91f1cf2980444f1a80ae",
     "explore.html": "81d8f70343782806f79589837fe277a9883f4d4cacaf6f258402718749c25354",
     "capacity.md": "e55ce15d5ad299add05437f7a49798d716e9bb11c0bbde5fcbc7dd012b0c71b4",
-    "repeatability.md": "f8fe246ce76591b25b659e306ac53d90a1883cc672a81919c4059d20912223c2"
+    "repeatability.md": "f8fe246ce76591b25b659e306ac53d90a1883cc672a81919c4059d20912223c2",
+    "lambda.csv": "895f2d2746d1561964d2f9b7944382cec72475828f750f59c42a906c993915b9"
   },
   "pairs": [
     {
@@ -37,7 +38,14 @@
         "smoke": "53fe1c02ea934367057999fe9081e130b574dabaa018e3b7913b1dbf4c8f3f2b"
       },
       "preflights": {},
-      "stopped_panels": {}
+      "stopped_panels": {},
+      "lambda_traces": [
+        "0a760852dfe4b88cc73de59a09ec64261b5111bc1e4788c5ea8f8ac569da88f9",
+        "80b5503af7006c2c8a826edec12f96f55884e50b1990e7a901d49ce10c90cf2b",
+        "b1584456f27ad3c6226e1c1fde6f01dd5be17202e4db351d6d201a9c9b0657b7",
+        "c2138823937245a1cb97a8ab55e186cdad56a6c68dcb30857abe99d3d7d9a564",
+        "cfc1ca243f50be0199ed666bf3f3f73abf37a3e53a41733acdc58aab7189e7d1"
+      ]
     },
     {
       "pair": 2,
@@ -67,7 +75,8 @@
         "pulse": "d29bd30d7ee9155c486c8faead32e47b4ea33d752c103881400b7b870b538c50"
       },
       "preflights": {},
-      "stopped_panels": {}
+      "stopped_panels": {},
+      "lambda_traces": []
     },
     {
       "pair": 3,
@@ -335,7 +344,8 @@
             }
           ]
         }
-      }
+      },
+      "lambda_traces": []
     },
     {
       "pair": 4,
@@ -458,7 +468,8 @@
           "controller_sha256": "6b925d7e09c21b324f0a1b9fb719d141490e907f15d0a2be2ee92739a411581d"
         }
       },
-      "stopped_panels": {}
+      "stopped_panels": {},
+      "lambda_traces": []
     },
     {
       "pair": 5,
@@ -518,7 +529,13 @@
           "controller_sha256": "6b925d7e09c21b324f0a1b9fb719d141490e907f15d0a2be2ee92739a411581d"
         }
       },
-      "stopped_panels": {}
+      "stopped_panels": {},
+      "lambda_traces": [
+        "075bf5c34bbddb5bfe6e4c0844ae32d9c5d684ca8bacb8c168c01148ad351a44",
+        "12c1fe50ca233d9248e4a4ac3e9b7df7b206d3c9abca7a7bd4e8ce7b4e2a799e",
+        "74fc2de228139b3d17bcf70a059b7204a2820a472d46b5aae610d31f1e5c5aa1",
+        "89ba3ff3352cd79645f47c35bb65eb04338c3ab57cd5f8fb1bef7ac353e35d47"
+      ]
     }
   ]
 }

@@ -59,7 +59,7 @@ class ElasticTests(unittest.TestCase):
             closed = []
 
             @contextlib.contextmanager
-            def guard(info, server, trial, fault=fault, entered=entered, closed=closed):
+            def guard(info, server, trial, signature, fault=fault, entered=entered, closed=closed):
                 if fault == "setup" and info == 1:
                     raise RuntimeError("setup")
                 entered.append(info)
@@ -71,7 +71,7 @@ class ElasticTests(unittest.TestCase):
             with (
                 patch.object(elastic, "access", guard),
                 self.assertRaises(RuntimeError),
-                elastic.access_pool([0, 1, 2, 3], {}, "test"),
+                elastic.access_pool([0, 1, 2, 3], {}, "test", ("layer", 4096)),
             ):
                 raise RuntimeError("inside")
             self.assertEqual(sorted(closed), sorted(entered))
@@ -126,11 +126,22 @@ class ElasticTests(unittest.TestCase):
                 return {"SecurityGroupRules": [{"SecurityGroupRuleId": op}]}
 
             with (
-                patch.object(deploy, "idle"),
+                patch.object(
+                    deploy,
+                    "idle",
+                    return_value={
+                        "State": "Active",
+                        "MemorySize": 4096,
+                        "Layers": [{"Arn": "layer"}],
+                    },
+                ),
                 patch.object(elastic, "request", fake),
                 patch.object(elastic, "update") as fn,
             ):
-                with self.assertRaises(RuntimeError), elastic.access(info, host, "trial"):
+                with (
+                    self.assertRaises(RuntimeError),
+                    elastic.access(info, host, "trial", ("layer", 4096)),
+                ):
                     raise RuntimeError("worker")
                 if fault == "invoke":
                     fn.assert_called_with(info, "trial")
@@ -350,7 +361,7 @@ class RunTests(unittest.TestCase):
             )
 
             def attempted(*args):
-                (state / "fleet.json").touch()
+                fleet.write_json(state / "fleet.json", {"owner": args[3]})
                 raise RuntimeError("second guest failed")
 
             with (
@@ -366,10 +377,10 @@ class RunTests(unittest.TestCase):
                 a.remaining = 10
                 with self.assertRaises(RuntimeError):
                     suite.suite(a)
-                down.assert_called_once_with(state)
+                down.assert_called_once_with(state, up.call_args.args[3])
                 with self.assertRaises(ValueError):
                     suite.suite(a)
-                down.assert_called_once_with(state)
+                down.assert_called_once_with(state, up.call_args.args[3])
 
     def test_preflight_fails_before_a_paid_launch_and_allows_retry(self):
         with (

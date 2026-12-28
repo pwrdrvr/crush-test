@@ -21,10 +21,15 @@ from experiment import Agent, identities
 from unslow.plan import profile
 
 
-def update(info, expected, trial="", target=""):
+def update(info, expected, trial="", target="", signature=None):
     env = {"Variables": {"CRUSH_TRIAL": trial, "CRUSH_TARGET": target}}
     function = info["Function"]
     current = deploy.config(info)
+    if trial:
+        require(
+            current["State"] == "Active" and deploy.signature(current) == signature,
+            "worker changed before arming",
+        )
     actual = current["Environment"]["Variables"]
     if actual == env["Variables"]:
         return
@@ -46,8 +51,12 @@ def update(info, expected, trial="", target=""):
 
 
 @contextlib.contextmanager
-def access(info, server, trial):
-    deploy.idle(info)
+def access(info, server, trial, signature):
+    fn = deploy.idle(info)
+    require(
+        fn["State"] == "Active" and deploy.signature(fn) == signature,
+        "worker changed before access",
+    )
     with contextlib.ExitStack() as cleanup:
         for direction, sg, other in [
             ("ingress", server["sg"], info["WorkerGroup"]),
@@ -73,19 +82,19 @@ def access(info, server, trial):
                 SecurityGroupRuleIds=[rule["SecurityGroupRuleId"]],
             )
         cleanup.callback(update, info, trial)
-        update(info, "", trial, server["ip"])
+        update(info, "", trial, server["ip"], signature)
         yield
     deploy.idle(info)
 
 
 @contextlib.contextmanager
-def access_pool(sources, server, trial):
+def access_pool(sources, server, trial, signature):
     """Each worker owns its cleanup. Wait for every setup even if one fails."""
     managers = [contextlib.ExitStack() for _ in sources]
     try:
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
             armed = [
-                pool.submit(manager.enter_context, access(info, server, trial))
+                pool.submit(manager.enter_context, access(info, server, trial, signature))
                 for manager, info in zip(managers, sources, strict=True)
             ]
             concurrent.futures.wait(armed)
@@ -102,45 +111,53 @@ def access_pool(sources, server, trial):
 
 def recover(state, trial):
     """Only close a trial recorded in this controller's journal."""
-    fleet.account()
     require(trial.startswith("elastic-") and trial.replace("-", "").isalnum(), "trial name")
     owned = fleet.load(state / "fleet.json")
-    require(
-        owned["account"] == fleet.account() and owned["region"] == fleet.REGION,
-        "wrong account or region",
-    )
+    fleet.environment(owned)
     server = owned["hosts"]["server"]
     fleet.network(server)
     journal = fleet.load(state / trial / "access.json")
     require(journal["trial"] == trial and journal["server"] == server["sg"], "trial mismatch")
-    for info in journal["sources"]:
+    sources = journal["sources"]
+    groups = {source["WorkerGroup"] for source in sources}
+    require(0 < len(sources) == len(groups) <= 4 and server["sg"] not in groups, "invalid sources")
+    for info in sources:
         require(deploy.outputs(info["Function"]) == info, "stack changed")
-        update(info, trial)
-        for sg, other, egress in (
-            (info["WorkerGroup"], server["sg"], True),
-            (server["sg"], info["WorkerGroup"], False),
-        ):
-            rules = request(
-                "ec2",
-                "describe-security-group-rules",
-                Filters=[{"Name": "group-id", "Values": [sg]}],
+
+    # Every ingress on the shared server carries the same description. Validate
+    # the complete journal first, then disarm all workers and revoke exact rule IDs.
+    pending = []
+    for group in [server["sg"], *sorted(groups)]:
+        egress = group != server["sg"]
+        peers = {server["sg"]} if egress else groups
+        rules = request(
+            "ec2",
+            "describe-security-group-rules",
+            Filters=[{"Name": "group-id", "Values": [group]}],
+        )
+        require(not rules.get("NextToken"), "incomplete rule list")
+        for rule in rules["SecurityGroupRules"]:
+            if rule.get("Description") != trial:
+                continue
+            require(
+                rule.get("GroupId", group) == group
+                and rule["IsEgress"] == egress
+                and rule["IpProtocol"] == "tcp"
+                and rule["FromPort"] == rule["ToPort"] == 17831
+                and rule.get("ReferencedGroupInfo", {}).get("GroupId") in peers,
+                "unrecognized access",
             )
-            for r in rules["SecurityGroupRules"]:
-                if r.get("Description") != trial:
-                    continue
-                require(
-                    r["IsEgress"] == egress
-                    and r["IpProtocol"] == "tcp"
-                    and r["FromPort"] == r["ToPort"] == 17831
-                    and r["ReferencedGroupInfo"]["GroupId"] == other,
-                    "unrecognized access",
-                )
-                request(
-                    "ec2",
-                    "revoke-security-group-" + ("egress" if egress else "ingress"),
-                    GroupId=sg,
-                    SecurityGroupRuleIds=[r["SecurityGroupRuleId"]],
-                )
+            pending.append((group, "egress" if egress else "ingress", rule["SecurityGroupRuleId"]))
+    for info in sources:
+        update(info, trial)
+    for group, direction, rule_id in pending:
+        request(
+            "ec2",
+            "revoke-security-group-" + direction,
+            GroupId=group,
+            SecurityGroupRuleIds=[rule_id],
+        )
+    for info in sources:
         deploy.idle(info)
 
 
@@ -183,72 +200,133 @@ def send(function, folder, event):
     return reply
 
 
-def fanout(state, pair, hosts, sources, count, burst, rate, seconds, lead_ms=12500):
+def fanout(state, pair, hosts, sources, signature, count, burst, rate, seconds, lead_ms=12500):
+    begin_ns = time.time_ns()
     trial = "elastic-" + uuid.uuid4().hex[:12]
     p = profile(rate, lanes=16, seconds=seconds, workers=1, burst=burst, warmup_ms=500)
     folder = state / trial
     folder.mkdir()
     write_json(folder / "profile.json", p)
     access_data = {"trial": trial, "sources": sources, "server": hosts["server"]["sg"]}
-    worker = deploy.config(sources[0])
-    access_data.update(memory_mb=worker["MemorySize"], layer=worker["Layers"][0]["Arn"])
+    access_data.update(memory_mb=signature[1], layer=signature[0])
     write_json(folder / "access.json", access_data)
     witnesses = source_witnesses(sources, hosts["server"])
     write_json(folder / "addresses.json", witnesses)
-    with contextlib.ExitStack() as stack:
-        agents = {k: Agent(v) for k, v in pair.items()}
-        for x in agents.values():
-            stack.callback(x.close)
-        who = fleet.parallel(lambda role: agents[role].ask("hello"))
-        identities(who, hosts, fleet.load(state / "build.json"))
-        write_json(folder / "hosts.json", who)
-        stack.enter_context(access_pool(sources, hosts["server"], trial))
-        for role, peer in (("driver", "server"), ("server", "driver")):
-            agents[role].ask(
-                "init", {"id": trial, "own": hosts[role]["ip"], "peer": hosts[peer]["ip"]}
-            )
-        d, s = agents["driver"], agents["server"]
-        d.ask("serve", {})
-        s.ask("serve", {"route": "/fork", "workers": 16, "engine": "unslow", "elastic": True})
-        for x in (d, s):
-            x.ask("start")
-        start = time.time_ns() // 1_000_000 + lead_ms
-        write_json(
-            folder / "plan.json",
-            {
-                "count": count,
-                "sources": len(sources),
-                "start_ms": start,
-                "trial": trial,
-                "lead_ms": lead_ms,
-            },
-        )
-        with concurrent.futures.ThreadPoolExecutor(max_workers=count) as pool:
-            list(
-                pool.map(
-                    lambda i: send(
-                        sources[i % len(sources)]["Function"],
-                        folder,
-                        {"worker": i, "start_ms": start, "profile": p, "trial": trial},
-                    ),
-                    range(count),
+    try:
+        with contextlib.ExitStack() as stack:
+            agents = {k: Agent(v) for k, v in pair.items()}
+            for x in agents.values():
+                stack.callback(x.close)
+            who = fleet.parallel(lambda role: agents[role].ask("hello"))
+            identities(who, hosts, fleet.load(state / "build.json"))
+            write_json(folder / "hosts.json", who)
+            stack.enter_context(access_pool(sources, hosts["server"], trial, signature))
+            for role, peer in (("driver", "server"), ("server", "driver")):
+                agents[role].ask(
+                    "init", {"id": trial, "own": hosts[role]["ip"], "peer": hosts[peer]["ip"]}
                 )
+            d, s = agents["driver"], agents["server"]
+            d.ask("serve", {})
+            s.ask("serve", {"route": "/fork", "workers": 16, "engine": "unslow", "elastic": True})
+            for x in (d, s):
+                x.ask("start")
+            start = time.time_ns() // 1_000_000 + lead_ms
+            write_json(
+                folder / "plan.json",
+                {
+                    "count": count,
+                    "sources": len(sources),
+                    "start_ms": start,
+                    "begin_ns": begin_ns,
+                    "trial": trial,
+                    "lead_ms": lead_ms,
+                },
             )
-        for x in (s, d):
-            x.ask("stop")
-        web = s.ask("quit")
-        prices = d.ask("quit")
-        write_json(folder / "connections.json", {"web": web, "prices": prices})
+            with concurrent.futures.ThreadPoolExecutor(max_workers=count) as pool:
+                list(
+                    pool.map(
+                        lambda i: send(
+                            sources[i % len(sources)]["Function"],
+                            folder,
+                            {"worker": i, "start_ms": start, "profile": p, "trial": trial},
+                        ),
+                        range(count),
+                    )
+                )
+            for x in (s, d):
+                x.ask("stop")
+            web = s.ask("quit")
+            prices = d.ask("quit")
+            write_json(folder / "connections.json", {"web": web, "prices": prices})
+    finally:
+        write_json(folder / "timing.json", {"begin_ns": begin_ns, "finish_ns": time.time_ns()})
     summary = replay(state, trial)
     write_json(folder / "summary.json", summary)
     print(json.dumps(summary), flush=True)
     write_json(folder / "complete.json", {"verified": True})
 
 
+def trial_interval(folder, data, grant, results=None):
+    """Bound a Lambda window using controller timestamps and worker drain evidence."""
+    require(fleet.reservation_matches(data, grant), "wrong Lambda reservation")
+    plan = fleet.load(folder / "plan.json")
+    profile_data = fleet.load(folder / "profile.json")
+    require(plan["trial"] == folder.name, "wrong Lambda trial")
+    barrier = plan["start_ms"] * 1_000_000
+    length = profile_data["seconds"] * 10**9
+    require(type(barrier) is int and type(length) is int and length > 0, "Lambda schedule")
+    if results is None and (folder / "complete.json").is_file():
+        results = [fleet.load(folder / f"worker{i}.json") for i in range(plan["count"])]
+    inferred = barrier + length
+    if results is not None:
+        require(len(results) == plan["count"] > 0, "missing worker timing")
+        for worker in results:
+            driver = worker["driver"]
+            elapsed = driver["elapsed_ns"]
+            lag = worker["signal_lag_ns"]
+            require(
+                driver["stage"] == "drained"
+                and type(lag) is int
+                and lag >= 0
+                and type(elapsed) is int
+                and elapsed >= length
+                and 0 < worker["report"]["total"]["last_ns"] <= elapsed,
+                "invalid worker drain interval",
+            )
+            inferred = max(inferred, barrier + lag + elapsed)
+    # Older runs retain the barrier and monotonic driver intervals but no
+    # controller envelope. Do not synthesize a successful trial for a failed attempt.
+    begin = barrier - plan.get("lead_ms", 12500) * 1_000_000
+    finish = inferred
+    if "begin_ns" in plan or (folder / "timing.json").exists():
+        timing = fleet.load(folder / "timing.json")
+        begin, finish = timing["begin_ns"], timing["finish_ns"]
+        require(
+            begin == plan["begin_ns"]
+            and type(begin) is int
+            and type(finish) is int
+            and begin < finish,
+            "invalid Lambda controller timestamps",
+        )
+        if results is not None:
+            require(inferred <= finish, "worker outlived the controller interval")
+    deadline = fleet.expiration(grant, data) * 1_000_000
+    if "closed" in data:
+        deadline = min(deadline, int(data["closed"] * 10**9))
+    require(
+        int(data["started"] * 10**9) <= begin <= barrier < deadline and begin < finish <= deadline,
+        "Lambda trial outside fleet or reservation lifetime",
+    )
+    return begin / 10**9, finish / 10**9
+
+
 def replay(state, trial):
     require(trial.startswith("elastic-") and trial.replace("-", "").isalnum(), "trial name")
     folder = state / trial
-    hosts = fleet.load(state / "fleet.json")["hosts"]
+    data = fleet.load(state / "fleet.json")
+    grant = fleet.load(state / "grant.json")
+    require(fleet.reservation_matches(data, grant), "wrong Lambda reservation")
+    hosts = data["hosts"]
     identities(fleet.load(folder / "hosts.json"), hosts, fleet.load(state / "build.json"))
     p = fleet.load(folder / "profile.json")
     plan = fleet.load(folder / "plan.json")
@@ -268,6 +346,7 @@ def replay(state, trial):
         "worker profile mismatch",
     )
     results = [fleet.load(folder / f"worker{i}.json") for i in range(count)]
+    trial_interval(folder, data, grant, results)
     peers = fleet.load(folder / "connections.json")
     web, prices = peers["web"], peers["prices"]
     witnesses = fleet.load(folder / "addresses.json")
@@ -411,12 +490,14 @@ def main():
             and args.rate * args.seconds <= 60000,
             "worker limits",
         )
+        sources, signature = deploy.sources_for(hosts["server"], args.sources)
         with remote.sessions(hosts) as pair:
             fanout(
                 state,
                 pair,
                 hosts,
-                deploy.sources_for(hosts["server"], args.sources),
+                sources,
+                signature,
                 args.count,
                 args.burst,
                 args.rate,

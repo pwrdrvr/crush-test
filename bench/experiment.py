@@ -413,7 +413,9 @@ def audit_trial(job, row):
         if echo:
             require(max(g["tx_mbps"], g["rx_mbps"]) < 6250 / 2, "insufficient link reserve")
         require(row[role]["guest"]["seconds"] >= p["seconds"], "short measurement")
-    require(row["driver_cost"]["elapsed_ns"] >= p["seconds"] * 10**9, "short load")
+    elapsed = row["driver_cost"]["elapsed_ns"]
+    require(elapsed >= p["seconds"] * 10**9, "short load")
+    require(0 < total["last_ns"] <= elapsed, "last completion outside driver interval")
     require(
         row["peers_ok"] and len(row["warm"]["ports"]) == len(set(row["warm"]["ports"])) == n,
         "socket identity",
@@ -529,11 +531,7 @@ def execute(state, panel, plan, fast=False):
         bucket = stack.enter_context(Bucket(folder)) if fast else None
         for job in plan:
             p = job["profile"]
-            require(
-                time.time() + p["seconds"] + p["warmup_ms"] / 1000 + 100
-                < data["started"] + 53 * 60,
-                "reserved teardown window",
-            )
+            fleet.check_window(state, data, p["seconds"] + p["warmup_ms"] / 1000 + 100)
             row = trial(folder, job, pair, a, hosts, bucket)
             t = row["report"]["total"]
             cost = row["server"]["cost"]
@@ -591,7 +589,7 @@ def replay_raw(state, folder, plan, binary):
     )
     identities(load(folder / "hosts.json"), data["hosts"], build)
     previous = data["started"]
-    end = min(grant["expiresAt"] / 1000, data.get("closed", float("inf")))
+    end = min(fleet.expiration(grant, data) / 1000, data.get("closed", float("inf")))
     seen = set()
     for job in plan:
         name = job["id"]
@@ -621,6 +619,19 @@ def replay_raw(state, folder, plan, binary):
         yield job, row, result
 
 
+def recover_checkpoint(state, panel):
+    if panel != "transport":
+        jobs(panel)
+    data = load(state / "fleet.json")
+    fleet.environment(data)
+    grant = load(state / "grant.json")
+    require(
+        fleet.reservation_id(grant) == (fleet.SLOT_POOL, data["allocation"]),
+        "different reservation",
+    )
+    recover(state / panel)
+
+
 def main():
     os.umask(0o077)
     cmd = argparse.ArgumentParser()
@@ -640,6 +651,7 @@ def main():
             if a.action == "freeze":
                 freeze(a.state, pair["driver"])
             elif a.reuse:
+                fleet.independent_build(a.state, a.reuse)
                 reuse(a.state, pair, a.reuse)
             elif a.source:
                 prepare(a.state, pair, a.source)
@@ -650,9 +662,7 @@ def main():
             {"seconds": time.monotonic() - start, "reused": bool(a.reuse)},
         )
     elif a.action == "recover":
-        fleet.account()
-        jobs(a.panel)
-        recover(a.state / a.panel)
+        recover_checkpoint(a.state, a.panel)
     elif a.action == "audit":
         audit(a.state, a.panel, a.binary)
     elif a.action == "plan":

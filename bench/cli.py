@@ -47,6 +47,7 @@ HELP = """Offline
 Cloud (prefix with --config NAME or --config PATH.toml)
   pool package --binary FILE --out ZIP   Prepare a static Linux layer offline
   pool status                            Verify a deployed, idle pool (read-only)
+  pool wake                              Reactivate inactive workers without a trial
   pool deploy ZIP [--apply]              Compare or install the pool, no guests needed
   suite STATE PANEL ...                  Run an Unslow study on a reserved guest pair
   fleet, experiment, elastic              Manage a pair, a panel, or private bursts
@@ -99,7 +100,14 @@ def configuration(name):
     reserve = cfg.get("pair_reserve_usd", 2.5)
     if type(reserve) not in (int, float) or not math.isfinite(reserve) or reserve < 2.5:
         raise ValueError("invalid pair reserve")
-    env = {"AWS_PROFILE": cfg.pop("profile"), "AWS_PAGER": ""}
+    if re.search(r"-[234]$", cfg.get("stack", "")):
+        raise ValueError("stack suffixes -2, -3 and -4 are reserved for worker names")
+    env = {
+        "AWS_PROFILE": cfg.pop("profile"),
+        "AWS_PAGER": "",
+        "AWS_REGION": cfg["region"],
+        "AWS_DEFAULT_REGION": cfg["region"],
+    }
     env.update({"CRUSH_" + k.upper(): str(v) for k, v in cfg.items()})
     return env
 

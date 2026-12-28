@@ -211,6 +211,7 @@ class PairChecks(unittest.TestCase):
             "sent": 10,
             "dropped": 0,
             "per_second": [9],
+            "last_ns": 10**9,
         }
         row = {
             "id": job["id"],
@@ -241,6 +242,7 @@ class PairChecks(unittest.TestCase):
             (["driver", "counts", "connections"], 3),
             (["server", "guest", "seconds"], 0.1),
             (["report", "total", "errors"], 1),
+            (["report", "total", "last_ns"], 10**9 + 1),
             (["report", "total", "validated_bytes"], 679),
             (["report", "total", "offered"], 9),
         ):

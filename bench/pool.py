@@ -1,23 +1,22 @@
 """Package once per worker release. Inspect or deploy separately from any running study."""
 
 import argparse
-import base64
 import hashlib
 import json
 import os
-import re
 import subprocess
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
-from cloud import deploy, fleet
+from cloud import control, deploy, fleet
 from cloud.fleet import require
 
 
 def target():
     """Resolve the explicitly configured network before reading or modifying any stack."""
-    owner = fleet.account()
+    owner, partition = fleet.identity()
     host = {k: os.environ["CRUSH_" + k.upper()] for k in ("subnet", "vpc", "zone")}
     subnets = fleet.aws("ec2", "describe-subnets", "--subnet-ids", host["subnet"])["Subnets"]
     require(len(subnets) == 1, "missing subnet")
@@ -30,22 +29,7 @@ def target():
         and s["AvailabilityZone"] == host["zone"],
         "subnet, account or zone mismatch",
     )
-    return host, f"arn:aws:lambda:{fleet.REGION}:{owner}:layer:{deploy.LAYER}:"
-
-
-def layer_digest(prefix, arn):
-    require(
-        arn.startswith(prefix) and re.fullmatch(r"[1-9][0-9]*", arn[len(prefix) :]),
-        "unexpected layer account, region or name",
-    )
-    version = fleet.aws("lambda", "get-layer-version-by-arn", "--arn", arn)
-    require(
-        version["LayerVersionArn"] == arn
-        and "x86_64" in version["CompatibleArchitectures"]
-        and "python3.13" in version["CompatibleRuntimes"],
-        "unexpected layer identity or runtime",
-    )
-    return base64.b64decode(version["Content"]["CodeSha256"], validate=True).hex()
+    return host, deploy.layer_prefix(owner, partition)
 
 
 def publish(raw, prefix, sha):
@@ -66,7 +50,7 @@ def publish(raw, prefix, sha):
             "fileb://" + str(path),
         )
     arn = result["LayerVersionArn"]
-    require(layer_digest(prefix, arn) == sha, "published layer differs from archive")
+    require(deploy.layer_digest(prefix, arn) == sha, "published layer differs from archive")
     return arn
 
 
@@ -91,13 +75,16 @@ def reconcile(archive=None, apply=False):
     host, prefix = target()
     # Check ownership, placement, idle grants and peer rules for every slot before publishing.
     workers = deploy.pool(host, count, optional=bool(archive))
-    current = {row[1][0] for row in workers if row}
-    digests = {arn: layer_digest(prefix, arn) for arn in sorted(current)}
+    current = {row.signature[0] for row in workers if row}
+    digests = {arn: deploy.layer_digest(prefix, arn) for arn in sorted(current)}
+    inactive = sum(w.state == "Inactive" for w in workers if w)
     if not archive:
-        arn, mb = workers[0][1]
+        arn, mb = workers[0].signature
         return {
             "sources": count,
             "idle": True,
+            "ready": not inactive,
+            "inactive_sources": inactive,
             "memory_mb": mb,
             "memory_matches_config": mb == memory,
             "layer_version": int(arn[len(prefix) :]),
@@ -106,7 +93,7 @@ def reconcile(archive=None, apply=False):
     match = next((arn for arn, digest in digests.items() if digest == sha), None)
     changes = []
     for stack, row in zip(deploy.names(count), workers, strict=True):
-        if not row or row[1] != (match, memory) or not same_template(stack):
+        if not row or row.signature != (match, memory) or not same_template(stack):
             changes.append(stack)
     summary = {
         "sources": count,
@@ -115,19 +102,68 @@ def reconcile(archive=None, apply=False):
         "memory_mb": memory,
         "changes": len(changes),
         "new_layer": not match,
+        "inactive_sources": inactive,
     }
     if not changes:
         return summary | {"action": "unchanged", "layer_version": int(match[len(prefix) :])}
     if not apply:
         return summary | {"action": "preview"}
+    require(not inactive, "inactive worker, run pool wake before applying changes")
     layer = match or publish(raw, prefix, sha)
     # Reread each worker immediately before changing it. Retain completed stacks
     # on interruption. A retry reuses the matching immutable layer and converges.
     for stack in changes:
         deploy.install(host, layer, stack, memory)
     workers = deploy.pool(host, count)
-    require(all(row[1] == (layer, memory) for row in workers), "deployment mismatch")
+    require(all(row.signature == (layer, memory) for row in workers), "deployment mismatch")
     return summary | {"action": "applied", "layer_version": int(layer[len(prefix) :])}
+
+
+def wake():
+    """Request ENI recreation for idle sources. Never arm a target or retry an invocation."""
+    host, prefix = target()
+    workers = [
+        w for w in deploy.pool(host, int(os.environ.get("CRUSH_SOURCES", "1")), optional=True) if w
+    ]
+    require(workers, "no workers deployed")
+    for arn in {w.signature[0] for w in workers}:
+        deploy.layer_digest(prefix, arn)
+    sleeping = [w for w in workers if w.state == "Inactive"]
+    with tempfile.TemporaryDirectory() as tmp:
+        for worker in sleeping:
+            function = worker.info["Function"]
+            # An inactive VPC function rejects its first invocation and begins
+            # allocating interfaces. An empty event cannot pass the trial guard.
+            try:
+                control.invoke(function, Path(tmp) / function, {})
+            except subprocess.CalledProcessError as exc:
+                if not any(
+                    error in (exc.stderr or "")
+                    for error in (
+                        "ResourceNotReadyException",
+                        "ResourceConflictException",
+                        "ENINotReadyException",
+                    )
+                ):
+                    raise
+    deadline = time.monotonic() + 180
+    for worker in sleeping:
+        while True:
+            state = deploy.config(worker.info)["State"]
+            if state == "Active":
+                break
+            require(state in ("Inactive", "Pending"), "worker activation failed")
+            require(time.monotonic() < deadline, "worker activation timed out")
+            time.sleep(2)
+    for worker in workers:
+        current = deploy.inspect_worker(host, worker.info["Function"])
+        require(
+            current.state == "Active"
+            and current.info == worker.info
+            and current.signature == worker.signature,
+            "worker changed while waking",
+        )
+    return {"ready": True, "sources": len(workers), "reactivated": len(sleeping)}
 
 
 def main():
@@ -139,6 +175,9 @@ def main():
     )
     package.add_argument("--out", required=True, type=Path, help="new .zip file")
     commands.add_parser("status", help="read-only placement, layer and idle checks")
+    commands.add_parser(
+        "wake", help="reactivate inactive sources with an empty event and wait for readiness"
+    )
     update = commands.add_parser("deploy", help="preview or apply an idle worker pool")
     update.add_argument("archive", type=Path, help="trusted driver.zip from pool package")
     update.add_argument("--apply", action="store_true", help="publish and deploy changes")
@@ -150,6 +189,8 @@ def main():
             result = {"archive_sha256": hashlib.sha256(raw).hexdigest(), "driver_sha256": driver}
         elif args.command == "status":
             result = reconcile()
+        elif args.command == "wake":
+            result = wake()
         else:
             result = reconcile(args.archive, args.apply)
         print(json.dumps(result, sort_keys=True))

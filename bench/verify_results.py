@@ -131,7 +131,7 @@ def check_trial(r, job):
         require(q == sorted(q) and min(q) >= 0, "percentile order")
 
 
-def auxiliary(folder, rows):
+def auxiliary(folder, rows, worker_traces):
     """Check optional published analyses against the main trial identities."""
     by_digest = {r["trace_sha256"]: r for r in rows}
     require(len(by_digest) == len(rows), "reused trial trace")
@@ -308,8 +308,18 @@ def auxiliary(folder, rows):
             timings and all(sorted(modes) == ["s3", "ssm"] for modes in timings.values()),
             "missing transport",
         )
-    if (folder / "lambda.csv").is_file():
-        for l in rows_from(folder / "lambda.csv"):
+    check_worker_table(folder, {r["pair"] for r in rows}, worker_traces)
+
+
+def check_worker_table(folder, pairs, worker_traces):
+    path = folder / "lambda.csv"
+    require(path.is_file() == bool(worker_traces), "missing or unbound Lambda table")
+    if path.is_file():
+        observed = defaultdict(list)
+        for l in rows_from(path):
+            require(l["pair"] in pairs and l["pair"] in worker_traces, "unknown Lambda guest pair")
+            require("trace_sha256" in l, "missing worker trace digest")
+            observed[l["pair"]].append(l["trace_sha256"])
             require(
                 l["correct"] == l["scheduled"] == l["workers"] * l["rate_each"] * l["duration_s"]
                 and 0 <= l["deadline_misses"] <= l["correct"]
@@ -327,6 +337,10 @@ def auxiliary(folder, rows):
                 ),
                 "inconsistent worker timing",
             )
+        require(
+            {i: sorted(traces) for i, traces in observed.items()} == worker_traces,
+            "Lambda traces differ from verified workers",
+        )
 
 
 def verify(folder):
@@ -336,6 +350,7 @@ def verify(folder):
     groups = defaultdict(list)
     stops = {}
     hashes = defaultdict(set)
+    worker_traces = {}
     for r in rows:
         groups[r["pair"], r["panel"]].append(r)
         hashes[r["pair"]].add((r["driver_hash"], r["server_hash"]))
@@ -346,6 +361,8 @@ def verify(folder):
         require([x["pair"] for x in bundle["pairs"]] == sorted(hashes), "wrong guest pairs")
         for proof in bundle["pairs"]:
             pair = proof["pair"]
+            if proof.get("lambda_traces"):
+                worker_traces[pair] = proof["lambda_traces"]
             stops[pair] = proof.get("stopped_panels", {})
             valid = {p for i, p in groups if i == pair}
             require(valid.isdisjoint(stops[pair]), "excluded transfer in analysis")
@@ -417,7 +434,7 @@ def verify(folder):
         )
         for name in ("pairs.csv", "summary.csv", "explore.html", "capacity.md"):
             require((folder / name).read_bytes() == (work / name).read_bytes(), f"stale {name}")
-    auxiliary(folder, rows)
+    auxiliary(folder, rows, worker_traces)
     return len(rows), sum(r["offered"] for r in rows)
 
 

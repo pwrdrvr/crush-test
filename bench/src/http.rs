@@ -54,10 +54,22 @@ fn header(data: &[u8], expected: usize, id: u64) -> io::Result<Option<usize>> {
 }
 
 fn parse_number(value: &[u8]) -> io::Result<u64> {
+    check(
+        !value.is_empty() && value.iter().all(u8::is_ascii_digit),
+        "unsigned decimal header",
+    )?;
     std::str::from_utf8(value)
         .map_err(io::Error::other)?
         .parse()
         .map_err(io::Error::other)
+}
+
+fn warm_pause(now: Instant, until: Instant, spacing: Duration) -> Duration {
+    if spacing < Duration::from_millis(1) {
+        Duration::ZERO
+    } else {
+        spacing.min(until.saturating_duration_since(now))
+    }
 }
 
 impl Lane {
@@ -118,7 +130,8 @@ impl Lane {
         spacing: Duration,
     ) -> io::Result<u64> {
         let mut n = 0;
-        loop {
+        // Always validate the socket once, including for a zero-length warmup.
+        while n == 0 || Instant::now() < until {
             self.prepare(route, id);
             let mut written = false;
             timeout(
@@ -127,19 +140,32 @@ impl Lane {
             )
             .await??;
             n += 1;
-            if Instant::now() >= until {
-                return Ok(n);
-            }
-            if spacing >= Duration::from_millis(1) {
-                tokio::time::sleep(spacing).await;
+            let pause = warm_pause(Instant::now(), until, spacing);
+            if !pause.is_zero() {
+                tokio::time::sleep(pause).await;
             }
         }
+        Ok(n)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn slow_lanes_never_sleep_past_warmup() {
+        let now = Instant::now();
+        let until = now + Duration::from_secs(1);
+        let spacing = Duration::from_secs(120);
+        assert_eq!(warm_pause(now, until, spacing), Duration::from_secs(1));
+        assert_eq!(warm_pause(until, until, spacing), Duration::ZERO);
+        assert_eq!(warm_pause(until + spacing, until, spacing), Duration::ZERO);
+        assert_eq!(
+            warm_pause(now, until, Duration::from_millis(8)),
+            Duration::from_millis(8)
+        );
+    }
+
     #[test]
     fn incomplete_and_bad_headers() {
         let s = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nx-sequence: 98\r\n\r\n";
@@ -151,6 +177,9 @@ mod tests {
         assert!(header(s.as_bytes(), 2, 96).is_err());
         for bad in [
             s.replace("200", "503"),
+            s.replace("Length: 2", "Length: +2"),
+            s.replace("Length: 2", "Length: "),
+            s.replace("sequence: 98", "sequence: +98"),
             s.replace("x-sequence", "Transfer-Encoding: chunked\r\nx-sequence"),
             s.replace("x-sequence", "Content-Length: 2\r\nx-sequence"),
         ] {

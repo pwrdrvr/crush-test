@@ -11,11 +11,12 @@ from pathlib import Path
 
 from capacity import summarize_file
 from cloud.fleet import load, require
-from evidence import record, stopped_transfer
+from evidence import record, stopped_transfer, trial_intervals
 from experiment import PROBED, ROOT, audit, audit_trial, identities, jobs, link_budget
 from render import render
 from repeats import summarize_repeats
 from unslow.plan import digest
+from worker_report import collect
 
 # Machine-specific to the pinned c7a.4xlarge pair. Verify with describe-instance-types.
 BASELINE_MBPS = 6250
@@ -273,6 +274,12 @@ def main():
         action="store_true",
         help="require teardown and export the redacted evidence record",
     )
+    parser.add_argument(
+        "--legacy-memory",
+        type=int,
+        choices=(2048, 4096),
+        help="known allocation for early worker traces without a memory field",
+    )
     parser.add_argument("--binary", default=ROOT / "target/release/crush-driver", type=Path)
     a = parser.parse_args()
     require(not a.record_stops or a.closed, "--record-stops requires --closed")
@@ -290,6 +297,10 @@ def main():
             if not p.parent.name.startswith("elastic-")
         }
         require(panels, "no native studies in state")
+        if not a.closed:
+            trial_intervals(
+                state, panels, load(state / "fleet.json"), load(state / "grant.json"), closed=False
+            )
         if (state / "estimate.json").exists():
             expected = load(state / "estimate.json")["plans"]
             require(set(expected) == panels, "missing or extra panels")
@@ -327,7 +338,14 @@ def main():
         (stage / "capacity.md").write_text(summarize_file(stage / "trials.csv"))
         (stage / "repeatability.md").write_text(summarize_repeats(stage))
         if a.closed:
-            record(stage, a.states, rows, stops)
+            workers, _ = collect(a.states, a.legacy_memory)
+            if workers:
+                save(stage / "lambda.csv", workers)
+            record(stage, a.states, rows, stops, workers)
+        require(
+            not (a.out / "lambda.csv").exists() or (stage / "lambda.csv").is_file(),
+            "stale Lambda table, use a fresh export directory",
+        )
         for path in sorted(stage.iterdir(), key=lambda p: p.name == "evidence.json"):
             path.replace(a.out / path.name)
     print(

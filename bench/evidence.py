@@ -4,6 +4,8 @@ import hashlib
 import re
 from pathlib import Path
 
+import elastic
+from cloud import fleet
 from cloud.fleet import ROLES, TYPE, load, require, reservation_matches, write_json
 from experiment import (
     ALLOWANCES,
@@ -34,8 +36,58 @@ def artifacts(folder):
             "explore.html",
             "capacity.md",
             "repeatability.md",
+            *(["lambda.csv"] if (folder / "lambda.csv").exists() else []),
         )
     }
+
+
+def check_storage(folder, used):
+    transfers = list(folder.glob("*/*.transfer.json")) + list(folder.glob("*.transfer.json"))
+    log = folder / "transfers.json"
+    if log.is_file():
+        used |= any(r["mode"] == "s3" for r in load(log))
+    path = folder / "storage.json"
+    if not (used or transfers or path.exists()):
+        return
+    require(path.is_file(), "missing checkpoint store closure")
+    record = load(path)
+    require(record["closed"] is True, "open checkpoint store")
+    if used or transfers:
+        require(record.get("bucket"), "missing checkpoint bucket")
+    for transfer in transfers:
+        require(load(transfer)["bucket"] == record["bucket"], "checkpoint bucket mismatch")
+
+
+def trial_intervals(state, panels, data, grant, *, closed=True):
+    intervals = []
+    for folder in state.iterdir():
+        if not folder.is_dir():
+            continue
+        used = False
+        if folder.name.startswith("elastic-") and (folder / "plan.json").is_file():
+            intervals.append(elastic.trial_interval(folder, data, grant))
+        if folder.name in panels:
+            for result in folder.glob("*/result.json"):
+                row = load(result)
+                used |= "offhost" in row
+                require(
+                    row["begin"]
+                    < row["end"]
+                    <= row.get("offhost", row["checkpoint"])
+                    <= row["checkpoint"],
+                    "invalid checkpoint interval",
+                )
+                intervals.append((row["begin"], row["checkpoint"]))
+        if closed:
+            check_storage(folder, used)
+    previous = data["started"]
+    limit = min(data.get("closed", float("inf")), fleet.expiration(grant, data) / 1000)
+    for begin, checkpoint in sorted(intervals):
+        require(
+            previous <= begin < checkpoint <= limit,
+            "overlapping or out-of-grant trials across panels",
+        )
+        previous = checkpoint
 
 
 def closeout(state, number, panels, seen):
@@ -47,14 +99,15 @@ def closeout(state, number, panels, seen):
         data["clean"]
         and re.fullmatch(r"[a-z]{2}(-[a-z]+)+-[0-9]+", data["region"])
         and data["type"] == TYPE
-        and data["started"] < data["closed"] <= grant["expiresAt"] / 1000
+        and data["started"] < data["closed"] <= fleet.expiration(grant, data) / 1000
         and reservation_matches(data, grant),
         "no verified cleanup within allocation",
     )
     require(all(h["disk_deleted"] and h["terminated"] for h in hosts.values()), "live resources")
-    require(
-        all(load(path)["closed"] for path in state.glob("*/storage.json")), "open checkpoint store"
-    )
+    allocation = fleet.reservation_id(grant)
+    require(allocation not in seen, "same reservation across guest pairs")
+    seen.add(allocation)
+    trial_intervals(state, panels, data, grant)
     zone = hosts["server"]["az"]
     require(
         re.fullmatch(data["region"] + "[a-z]", zone) and hosts["driver"]["az"] == zone,
@@ -179,7 +232,7 @@ def stopped_transfer(state, panel, binary):
     return stop
 
 
-def record(folder: Path, states, rows, stops=None):
+def record(folder: Path, states, rows, stops=None, worker_rows=()):
     seen = set()
     pairs = []
     for i, state in enumerate(states, 1):
@@ -189,5 +242,6 @@ def record(folder: Path, states, rows, stops=None):
         require(set(panels).isdisjoint(excluded), "excluded transfer in comparisons")
         pair = closeout(state, i, panels + sorted(excluded), seen)
         pair["stopped_panels"] = excluded
+        pair["lambda_traces"] = sorted(r["trace_sha256"] for r in worker_rows if r["pair"] == i)
         pairs.append(pair)
     write_json(folder / "evidence.json", {"artifacts": artifacts(folder), "pairs": pairs})

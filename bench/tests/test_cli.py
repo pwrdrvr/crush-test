@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import cli
+import elastic
 import install
 import pool
 from cloud import deploy, fleet
@@ -53,7 +54,10 @@ class Interface(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "owner-only"):
                 cli.configuration(str(cfg))
             cfg.chmod(0o600)
-            settings = cli.configuration(str(cfg))
+            with patch.dict(os.environ, AWS_REGION="elsewhere", AWS_DEFAULT_REGION="elsewhere"):
+                settings = cli.configuration(str(cfg))
+                self.assertEqual(settings["AWS_REGION"], REGION)
+                self.assertEqual(settings["AWS_DEFAULT_REGION"], REGION)
             self.assertEqual(settings["AWS_PROFILE"], "example")
             self.assertEqual(settings["CRUSH_SUBNET"], SUBNET)
             self.assertEqual(settings["CRUSH_ACCOUNT_ID"], ACCOUNT)
@@ -62,6 +66,7 @@ class Interface(unittest.TestCase):
             self.assertFalse(diagnostics["launcher_ready"])
             self.assertEqual(diagnostics["configured_sources"], 1)
             for extra in (
+                'stack = "demo-2"',
                 "sources = 0",
                 "sources = true",
                 "sources = 5",
@@ -187,6 +192,10 @@ class WorkerPool(unittest.TestCase):
         self.enterContext(patch.object(deploy, "REGION", REGION))
         self.enterContext(patch.object(fleet, "aws", side_effect=self.aws))
         self.enterContext(patch.object(deploy.subprocess, "run", side_effect=self.cloudformation))
+        self.partition = "aws"
+        self.stack_status = "CREATE_COMPLETE"
+        self.inactive = set()
+        self.pending = set()
         self.layers = {}
         self.stacks = {}
         self.mutations = []
@@ -200,7 +209,10 @@ class WorkerPool(unittest.TestCase):
     def aws(self, service, operation, *args):
         params = json.loads(args[1]) if args and args[0] == "--cli-input-json" else {}
         if operation == "get-caller-identity":
-            return {"Account": "wrong" if self.fault == "account" else ACCOUNT}
+            return {
+                "Account": "wrong" if self.fault == "account" else ACCOUNT,
+                "Arn": f"arn:{self.partition}:sts::{ACCOUNT}:assumed-role/example/test",
+            }
         if operation == "describe-subnets":
             return {
                 "Subnets": [
@@ -225,7 +237,7 @@ class WorkerPool(unittest.TestCase):
             return {
                 "Stacks": [
                     {
-                        "StackStatus": "CREATE_COMPLETE",
+                        "StackStatus": self.stack_status,
                         "Tags": tags,
                         "Outputs": [
                             {"OutputKey": "Function", "OutputValue": name},
@@ -237,6 +249,10 @@ class WorkerPool(unittest.TestCase):
         if operation == "get-function-configuration":
             name = params["FunctionName"]
             arn, mb = self.stacks[name]
+            status = "Inactive" if name in self.inactive else "Active"
+            if name in self.pending:
+                self.pending.remove(name)
+                status = "Pending"
             trial = "in-use" if self.fault == "busy" and name.endswith("-4") else ""
             return {
                 "FunctionName": name,
@@ -246,7 +262,7 @@ class WorkerPool(unittest.TestCase):
                 "Architectures": ["x86_64"],
                 "Layers": [{"Arn": arn}],
                 "MemorySize": mb,
-                "State": "Active",
+                "State": status,
                 "LastUpdateStatus": "Successful",
                 "Environment": {"Variables": {"CRUSH_TRIAL": trial, "CRUSH_TARGET": ""}},
                 "VpcConfig": {
@@ -270,12 +286,12 @@ class WorkerPool(unittest.TestCase):
             return {"TemplateBody": self.template}
         if operation == "publish-layer-version":
             raw = Path(args[-1].removeprefix("fileb://")).read_bytes()
-            arn = f"arn:aws:lambda:{REGION}:{ACCOUNT}:layer:{deploy.LAYER}:{len(self.layers) + 1}"
+            arn = f"arn:{self.partition}:lambda:{fleet.REGION}:{ACCOUNT}:layer:{deploy.LAYER}:{len(self.layers) + 1}"
             self.layers[arn] = base64.b64encode(hashlib.sha256(raw).digest()).decode()
             self.mutations.append("publish")
             return {"LayerVersionArn": arn}
         if operation == "get-layer-version-by-arn":
-            arn = args[-1]
+            arn = params["Arn"]
             return {
                 "LayerVersionArn": arn,
                 "CompatibleRuntimes": ["python3.13"],
@@ -285,7 +301,7 @@ class WorkerPool(unittest.TestCase):
         self.fail(f"unexpected {service} {operation}")
 
     def cloudformation(self, command, **_):
-        self.assertEqual(command[:5], ["aws", "--region", REGION, "cloudformation", "deploy"])
+        self.assertEqual(command[:5], ["aws", "--region", fleet.REGION, "cloudformation", "deploy"])
         name = command[command.index("--stack-name") + 1]
         params = dict(p.split("=", 1) for p in command if isinstance(p, str) and "=" in p)
         self.assertEqual(params["Function"], name)
@@ -349,3 +365,128 @@ class WorkerPool(unittest.TestCase):
         self.stacks[deploy.STACK] = (layer, memory)
         self.assertEqual(pool.reconcile(new, apply=True)["layer_version"], 2)
         self.assertEqual(self.mutations.count("publish"), 1)
+
+    def test_trial_selection_rejects_foreign_or_drifted_single_worker(self):
+        pool.reconcile(self.archive, apply=True)
+        host, _ = pool.target()
+        sources, expected = deploy.sources_for(host, 1)
+        self.assertEqual(len(sources), 1)
+        self.assertEqual(expected, self.stacks[deploy.STACK])
+        arn, _ = expected
+        self.mutations.clear()
+        for bad in (
+            arn.replace(ACCOUNT, "1" * 12),
+            arn.replace(REGION, "us-west-2"),
+            arn.replace(deploy.LAYER, "other"),
+            arn.replace("arn:aws:", "arn:aws-cn:"),
+        ):
+            self.stacks[deploy.STACK] = (bad, 4096)
+            with self.assertRaisesRegex(ValueError, "unexpected layer"):
+                deploy.sources_for(host, 1)
+        self.stacks[deploy.STACK] = (arn, 2048)
+        with self.assertRaisesRegex(ValueError, "memory"):
+            deploy.sources_for(host, 1)
+        with (
+            patch.object(elastic, "request") as writes,
+            self.assertRaisesRegex(ValueError, "changed before access"),
+            elastic.access(sources[0], host, "trial", expected),
+        ):
+            self.fail("drifted worker gained access")
+        writes.assert_not_called()
+        self.assertEqual(self.mutations, [])
+
+    def test_reserved_suffix_and_completed_rollback(self):
+        pool.reconcile(self.archive, apply=True)
+        self.mutations.clear()
+        for suffix in ("-2", "-3", "-4"):
+            with (
+                patch.object(deploy, "STACK", deploy.STACK + suffix),
+                self.assertRaisesRegex(ValueError, "reserved"),
+            ):
+                pool.reconcile(self.archive, apply=True)
+        for state in ("ROLLBACK_COMPLETE", "UPDATE_ROLLBACK_FAILED", "UPDATE_ROLLBACK_IN_PROGRESS"):
+            self.stack_status = state
+            with self.assertRaisesRegex(ValueError, "not ready"):
+                pool.reconcile(self.archive, apply=True)
+        self.assertEqual(self.mutations, [])
+        self.stack_status = "UPDATE_ROLLBACK_COMPLETE"
+        with patch.dict(os.environ, CRUSH_MEMORY_MB="2048"):
+            self.assertEqual(pool.reconcile(self.archive, apply=True)["changes"], 4)
+            self.assertTrue(pool.reconcile()["memory_matches_config"])
+
+    def test_verified_partition_used_on_first_apply(self):
+        self.partition = "aws-us-gov"
+        with (
+            patch.object(fleet, "REGION", "us-gov-west-1"),
+            patch.object(deploy, "REGION", "us-gov-west-1"),
+        ):
+            self.assertEqual(pool.reconcile(self.archive, apply=True)["action"], "applied")
+            self.assertTrue(
+                next(iter(self.layers)).startswith("arn:aws-us-gov:lambda:us-gov-west-1:")
+            )
+            self.assertEqual(pool.reconcile(self.archive, apply=True)["action"], "unchanged")
+            host, _ = pool.target()
+            self.assertEqual(len(deploy.sources_for(host, 4)[0]), 4)
+        self.assertEqual(self.mutations.count("publish"), 1)
+
+    def test_wake_is_explicit_and_waits_for_inactive_sources(self):
+        pool.reconcile(self.archive, apply=True)
+        self.mutations.clear()
+        self.inactive.update(deploy.names(2))
+
+        def reactivate(function, path, event):
+            self.assertEqual(event, {})
+            self.inactive.remove(function)
+            self.pending.add(function)
+            raise subprocess.CalledProcessError(1, "invoke", stderr="ResourceNotReadyException")
+
+        with (
+            patch.object(pool.control, "invoke", side_effect=reactivate) as invoke,
+            patch.object(pool.time, "sleep") as pause,
+        ):
+            status = pool.reconcile()
+            self.assertFalse(status["ready"])
+            self.assertEqual(status["inactive_sources"], 2)
+            self.assertEqual(pool.reconcile(self.archive)["action"], "unchanged")
+            host, _ = pool.target()
+            with self.assertRaisesRegex(ValueError, "wake"):
+                deploy.sources_for(host, 4)
+            with (
+                patch.dict(os.environ, CRUSH_MEMORY_MB="2048"),
+                self.assertRaisesRegex(ValueError, "wake"),
+            ):
+                pool.reconcile(self.archive, apply=True)
+            invoke.assert_not_called()
+            self.assertEqual(self.mutations, [])
+            self.assertEqual(pool.wake()["reactivated"], 2)
+            self.assertEqual(pause.call_count, 2)
+            self.assertTrue(pool.reconcile()["ready"])
+            self.assertEqual(pool.wake()["reactivated"], 0)
+            self.assertEqual(invoke.call_count, 2)
+
+    def test_wake_refuses_bad_dependencies_and_times_out(self):
+        pool.reconcile(self.archive, apply=True)
+        self.inactive.add(deploy.STACK)
+        self.fault = "busy"
+        with (
+            patch.object(pool.control, "invoke") as invoke,
+            self.assertRaisesRegex(ValueError, "active trial"),
+        ):
+            pool.wake()
+        invoke.assert_not_called()
+        self.fault = None
+        with (
+            patch.object(
+                pool.control,
+                "invoke",
+                side_effect=subprocess.CalledProcessError(1, "invoke", stderr="AccessDenied"),
+            ),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            pool.wake()
+        with (
+            patch.object(pool.control, "invoke"),
+            patch.object(pool.time, "monotonic", side_effect=[1, 182]),
+            self.assertRaisesRegex(ValueError, "timed out"),
+        ):
+            pool.wake()

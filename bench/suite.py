@@ -103,6 +103,11 @@ def suite(a):
     print(json.dumps(estimate_row, sort_keys=True), flush=True)
     if a.plan:
         return
+    with fleet.claim(a.state) as owner:
+        run_claimed(a, estimate_row, owner)
+
+
+def run_claimed(a, estimate_row, owner):
     state = a.state
     require(not (state / "fleet.json").exists(), "use a new directory with only the grant")
     require(estimate_row["schedule_estimate_s"] < 51 * 60, "split panels across grants")
@@ -120,19 +125,22 @@ def suite(a):
         with tempfile.TemporaryDirectory(dir=state) as staging:
             if a.reuse:
                 require((a.reuse / "frozen.json").is_file(), "no frozen build")
+                fleet.independent_build(state, a.reuse)
                 remote.check_archive(a.reuse)
             else:
                 require(a.source and a.source.is_dir(), "pass --source or --reuse")
                 remote.stage(a.source, Path(staging))
             if a.compare_lambda:
+                status = pool.reconcile()
                 require(
-                    pool.reconcile()["memory_matches_config"],
+                    status["memory_matches_config"],
                     "worker memory differs from configuration",
                 )
+                require(status["ready"], "inactive workers, run pool wake before launching guests")
             for item in Path(staging).iterdir():
                 require(not (state / item.name).exists(), "use a fresh build directory")
             write_json(state / "estimate.json", estimate_row)
-            fleet.up(state, a.zone, a.remaining)
+            fleet.up(state, a.zone, a.remaining, owner)
             for item in Path(staging).iterdir():
                 item.rename(state / item.name)
         hosts = fleet.verify(state, required=120 if a.reuse else 640)["hosts"]
@@ -151,8 +159,9 @@ def suite(a):
             fleet.verify(state, required=330)
             compare_control_paths(state)
     finally:
-        if (state / "fleet.json").exists():
-            fleet.down(state)
+        journal = state / "fleet.json"
+        if journal.is_file() and load(journal).get("owner") == owner:
+            fleet.down(state, owner)
 
 
 def main():

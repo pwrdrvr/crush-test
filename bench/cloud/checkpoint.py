@@ -165,6 +165,15 @@ class Bucket:
         self.client.delete_object(**get, IfMatch=obj["ETag"])
 
 
+def journals(folder):
+    for path in folder.glob("*/events.gz.transfer.json"):
+        yield path, path.parent / "events.gz"
+    # Also recover the original flat probe layout after an interrupted PUT.
+    legacy = folder / "copy.gz.transfer.json"
+    if legacy.is_file() and folder.name == "transport":
+        yield legacy, folder / "copy.gz"
+
+
 def recover(folder):
     """Restore verified trial files from an interrupted upload, never certify the panel."""
     record = load(folder / "storage.json")
@@ -175,12 +184,12 @@ def recover(folder):
     bucket = Bucket(folder)
     bucket.name = record["bucket"]
     pending = {}
-    for path in folder.glob("*/events.gz.transfer.json"):
+    for path, destination in journals(folder):
         data = load(path)
         require(
             data["bucket"] == bucket.name and data["key"] not in pending, "bucket or key mismatch"
         )
-        pending[data["key"]] = (path.parent, data)
+        pending[data["key"]] = (destination, data)
     listing = bucket.client.list_objects_v2(Bucket=bucket.name, ExpectedBucketOwner=bucket.owner)
     objects = listing.get("Contents", [])
     require(
@@ -189,8 +198,8 @@ def recover(folder):
     )
     for item in objects:
         key = item["Key"]
-        root, data = pending[key]
+        destination, data = pending[key]
         require(data["bytes"] == item["Size"], "size mismatch")
-        bucket.fetch(key, root / "events.gz", data["bytes"], data["sha256"])
+        bucket.fetch(key, destination, data["bytes"], data["sha256"])
     bucket.created = True
     bucket.close()

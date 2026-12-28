@@ -22,7 +22,10 @@ def probe(state, repeats=3):
                 row = fleet.load(state / "screen" / name / "result.json")
                 src = f"crush/runs/{name}/events.gz"
                 for use_s3 in [False, True] if i % 2 == 0 else [True, False]:
-                    tmp = folder / "copy.gz"
+                    # A later transfer must never overwrite an earlier recovery journal.
+                    attempt = folder / f"probe-{len(times)}"
+                    attempt.mkdir()
+                    tmp = attempt / "events.gz"
                     start = perf_counter()
                     if use_s3:
                         b.save(driver, src, tmp, row["bytes"], row["sha256"])

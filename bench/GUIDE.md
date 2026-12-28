@@ -79,6 +79,9 @@ pair_reserve_usd = 2.50
 ```
 
 Keep one configuration per account, network and independent worker pool.
+Stack names ending in `-2`, `-3` and `-4` are reserved for worker slots.
+The CLI sets both AWS region environment variables for the fleet launcher
+and derives the layer ARN partition from the verified caller identity.
 Choose a subnet in the same AZ as the test guests. Use one controller
 at a time per pool. Keep the AWS CLI, optional SDK and fleet launcher on
 the same profile. No public HTTP endpoint or SSH ingress is required.
@@ -124,6 +127,16 @@ matching installed layer is reused. An unchanged deployment does no writes.
 Increasing the source count adds workers. Reducing it leaves higher-numbered
 stacks untouched. Keep the full count for normal operations.
 
+An idle pool has no armed trial or service egress. Check `ready` separately.
+AWS can [reclaim the VPC interfaces of idle functions](https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc.html).
+If `inactive_sources` is positive, run `crush-test --config study pool wake`.
+This explicit operation invokes each inactive function once with an empty
+event, waits up to three minutes for activation, then checks the original
+network, runtime, layer and memory. It never sets a target. Status and
+deployment preview leave inactive functions untouched. Wake before using
+the pool or applying updates. A stack in `UPDATE_ROLLBACK_COMPLETE` can
+be updated after the same ownership and idle checks.
+
 Use the same pool across runs. Redeploy only when the worker, template, or
 pool settings change. A new study still needs a fresh EC2 pair. The reference
 Lambda adapter only accepts its bounded private basket contract on port 17831.
@@ -154,7 +167,9 @@ response oracle when adding another fixture or testing a new revision.
    checks `outcome` (granted), `resourceId`, a unique `allocationId`, `units`
    (2), and `expiresAt` (Unix milliseconds with at least one hour remaining).
    Keep the release capability with the caller. A file alone cannot prove
-   a live grant. Never reuse a receipt.
+   a live grant. Never reuse a receipt. The controller rechecks the grant
+   after preflight. Each trial must leave time for checkpointing and cleanup
+   before the earlier of the fleet cutoff and the reservation deadline.
 3. Set `STATE` to the directory above, `UNSLOW` to the source checkout and
    `REMAINING` to the uncommitted dollar budget. Use a finite plan.
 
@@ -166,10 +181,15 @@ crush-test report "$STATE/export" "$STATE" --audit --closed
 crush-test verify "$STATE/export"
 ```
 
-4. Check `fleet.json` for verified termination of both guests, disk deletion
+4. One controller holds the state directory lock through teardown. A failed
+   launch can clean up only the journal that it created. Check `fleet.json` for verified termination of both guests, disk deletion
    and network cleanup, and every `storage.json` for closure. Then release
    the reservation. Keep raw checkpoints, frozen binaries and journals on
    the controller. Only publish a reviewed, redacted export.
+
+A closed report includes any successful Lambda trials, verified against this
+reservation and bound to their guest pair by the trace digests. Use a new
+export directory if a previous export contains unrelated tables.
 
 For an independent replication, replace `--source "$UNSLOW"` with
 `--reuse "$PREVIOUS_STATE"` to use the same checked artifacts. Specify

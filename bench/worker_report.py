@@ -7,7 +7,7 @@ from pathlib import Path
 
 from cloud.fleet import load, require
 from elastic import replay
-from report import save
+from unslow.plan import digest
 
 
 def observations(state, folder):
@@ -39,6 +39,9 @@ def observations(state, folder):
                     first_send = send if first_send is None else min(first_send, send)
             first.append(first_send / 1000)
     row = {
+        "trace_sha256": digest(
+            [load(folder / f"worker{i}.json")["sha256"] for i in range(plan["count"])]
+        ),
         "memory_mb": access.get("memory_mb"),
         "workers": plan["count"],
         "rate_each": p["rate"],
@@ -77,28 +80,12 @@ def observations(state, folder):
     return row
 
 
-def main():
-    a = argparse.ArgumentParser(description=__doc__)
-    a.add_argument("state", type=Path)
-    a.add_argument("path", type=Path)
-    a.add_argument(
-        "--also",
-        type=Path,
-        action="append",
-        default=[],
-        help="append another pair in order, including pairs with no Lambda trials",
-    )
-    a.add_argument(
-        "--legacy-memory",
-        type=int,
-        choices=(2048, 4096),
-        help="known configuration for trials predating the memory field",
-    )
-    args = a.parse_args()
+def collect(states, legacy_memory=None):
+    """Build the table only from workers replayed against these exact guest pairs."""
     rows = []
     incomplete = 0
     seen = set()
-    for pair, state in enumerate([args.state, *args.also], 1):
+    for pair, state in enumerate(states, 1):
         require((state / "fleet.json").exists(), "missing pair")
         timings = state / "fanout-timing.json"
         timing = {}
@@ -122,25 +109,46 @@ def main():
                 incomplete += 1
                 continue
             row = observations(state, f)
-            if row["memory_mb"] is None and args.legacy_memory:
-                row["memory_mb"] = args.legacy_memory
+            if row["memory_mb"] is None and legacy_memory:
+                row["memory_mb"] = legacy_memory
             stamp = timing.pop(f.name, {"order": None, "mode": None, "controller_s": None})
             rows.append({"pair": pair, **stamp, **row})
         require(not timing, "missing timed trial")
-    require(rows, "no verified Lambda trial")
-    save(
-        args.path,
-        sorted(
-            rows,
-            key=lambda r: (
-                r["pair"],
-                r["order"] or 0,
-                r["memory_mb"] or 0,
-                r["workers"],
-                r["burst_each"],
-            ),
+    return sorted(
+        rows,
+        key=lambda r: (
+            r["pair"],
+            r["order"] or 0,
+            r["memory_mb"] or 0,
+            r["workers"],
+            r["burst_each"],
         ),
+    ), incomplete
+
+
+def main():
+    from report import save
+
+    a = argparse.ArgumentParser(description=__doc__)
+    a.add_argument("state", type=Path)
+    a.add_argument("path", type=Path)
+    a.add_argument(
+        "--also",
+        type=Path,
+        action="append",
+        default=[],
+        help="append another pair in order, including pairs with no Lambda trials",
     )
+    a.add_argument(
+        "--legacy-memory",
+        type=int,
+        choices=(2048, 4096),
+        help="known configuration for trials predating the memory field",
+    )
+    args = a.parse_args()
+    rows, incomplete = collect([args.state, *args.also], args.legacy_memory)
+    require(rows, "no verified Lambda trial")
+    save(args.path, rows)
     print(f"Complete trials {len(rows)}, incomplete attempts {incomplete}")
 
 

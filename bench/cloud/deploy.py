@@ -1,8 +1,10 @@
 """Build a private, idle-at-rest Lambda worker using the native driver."""
 
+import base64
 import hashlib
 import io
 import os
+import re
 import stat
 import struct
 import subprocess
@@ -10,7 +12,9 @@ import tarfile
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import NamedTuple
 
+from . import fleet
 from .control import request
 from .fleet import REGION, require
 
@@ -107,12 +111,16 @@ def check_archive(archive):
 def names(sources):
     """Distinct SG/subnet combinations discourage sharing the same Hyperplane ENI."""
     require(1 <= sources <= 4, "source pool size")
+    require(not re.search(r"-[234]$", STACK), "reserved source stack suffix")
     return [STACK if i == 1 else f"{STACK}-{i}" for i in range(1, sources + 1)]
 
 
 def install(host, layer, stack, memory_mb=4096):
     require(stack in names(4), "unexpected stack")
-    inspect_worker(host, stack, optional=True)
+    previous = inspect_worker(host, stack, optional=True)
+    if previous:
+        require(previous.state == "Active", "run pool wake before an update")
+        check_layer_name(layer_prefix(*fleet.identity()), previous.signature[0])
     subprocess.run(
         [
             "aws",
@@ -144,6 +152,40 @@ def install(host, layer, stack, memory_mb=4096):
     return info
 
 
+class Worker(NamedTuple):
+    info: dict
+    signature: tuple[str, int]
+    state: str
+
+
+def layer_prefix(owner, partition):
+    return f"arn:{partition}:lambda:{fleet.REGION}:{owner}:layer:{LAYER}:"
+
+
+def check_layer_name(prefix, arn):
+    require(
+        arn.startswith(prefix) and re.fullmatch(r"[1-9][0-9]*", arn[len(prefix) :]),
+        "unexpected layer account, region or name",
+    )
+
+
+def layer_digest(prefix, arn):
+    check_layer_name(prefix, arn)
+    version = request("lambda", "get-layer-version-by-arn", Arn=arn)
+    require(
+        version["LayerVersionArn"] == arn
+        and "x86_64" in version["CompatibleArchitectures"]
+        and "python3.13" in version["CompatibleRuntimes"],
+        "unexpected layer identity or runtime",
+    )
+    return base64.b64decode(version["Content"]["CodeSha256"], validate=True).hex()
+
+
+def signature(fn):
+    require(len(fn.get("Layers", [])) == 1, "unexpected function layers")
+    return fn["Layers"][0]["Arn"], fn["MemorySize"]
+
+
 def inspect_worker(host, stack, *, optional=False):
     try:
         info = outputs(stack)
@@ -159,8 +201,7 @@ def inspect_worker(host, stack, *, optional=False):
         and vpc["SecurityGroupIds"] == [info["WorkerGroup"]],
         "worker network mismatch",
     )
-    require(len(fn["Layers"]) == 1, "unexpected function layers")
-    return info, (fn["Layers"][0]["Arn"], fn["MemorySize"])
+    return Worker(info, signature(fn), fn["State"])
 
 
 def pool(host, sources, optional=False):
@@ -170,21 +211,31 @@ def pool(host, sources, optional=False):
                 lambda stack: inspect_worker(host, stack, optional=optional), names(sources)
             )
         )
-    active = [x for x in results if x is not None]
-    require(len({x["WorkerGroup"] for x, _ in active}) == len(active), "duplicate worker groups")
+    present = [worker for worker in results if worker is not None]
+    require(
+        len({w.info["WorkerGroup"] for w in present}) == len(present), "duplicate worker groups"
+    )
     if not optional:
-        require(len({signature for _, signature in active}) == 1, "different driver versions")
+        require(len({w.signature for w in present}) == 1, "different driver versions")
     return results
 
 
 def sources_for(host, sources):
-    return [x for x, _ in pool(host, sources)]
+    workers = pool(host, sources)
+    require(all(w.state == "Active" for w in workers), "inactive worker, run pool wake")
+    expected = workers[0].signature
+    require(expected[1] == int(os.environ.get("CRUSH_MEMORY_MB", "4096")), "wrong worker memory")
+    layer_digest(layer_prefix(*fleet.identity()), expected[0])
+    return [w.info for w in workers], expected
 
 
 def outputs(name=STACK):
     require(name in names(4), "unexpected stack")
     stack = request("cloudformation", "describe-stacks", StackName=name)["Stacks"][0]
-    require(stack["StackStatus"] in ("CREATE_COMPLETE", "UPDATE_COMPLETE"), "stack not ready")
+    require(
+        stack["StackStatus"] in ("CREATE_COMPLETE", "UPDATE_COMPLETE", "UPDATE_ROLLBACK_COMPLETE"),
+        "stack not ready",
+    )
     require({"Key": "Project", "Value": "crush-test"} in stack["Tags"], "wrong owner")
     info = {kv["OutputKey"]: kv["OutputValue"] for kv in stack["Outputs"]}
     require(info["Function"] == name, "wrong function")
@@ -198,7 +249,7 @@ def config(info):
 def idle(info):
     fn = config(info)
     require(
-        fn["State"] == "Active"
+        fn["State"] in ("Active", "Inactive")
         and fn["LastUpdateStatus"] == "Successful"
         and fn["Environment"] == {"Variables": {"CRUSH_TRIAL": "", "CRUSH_TARGET": ""}},
         "worker updating, unavailable, or in an active trial",

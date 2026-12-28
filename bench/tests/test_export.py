@@ -28,7 +28,7 @@ from render import render
 from repeats import agreement
 from report import save
 from stability import EVENT, slices
-from verify_results import check_trial, package, rows_from, verify
+from verify_results import check_trial, check_worker_table, package, rows_from, verify
 
 
 class ExportTests(unittest.TestCase):
@@ -309,6 +309,21 @@ class ExportTests(unittest.TestCase):
         self.assertGreater(trials, 0)
         self.assertGreater(count, 0)
 
+    def test_worker_table_is_bound_to_exact_pairs_and_replayed_traces(self):
+        folder = ROOT / "results"
+        all_pairs = fleet.load(folder / "evidence.json")["pairs"]
+        traces = {p["pair"]: p["lambda_traces"] for p in all_pairs if p.get("lambda_traces")}
+        known = {p["pair"] for p in all_pairs}
+        check_worker_table(folder, known, traces)
+        with self.assertRaisesRegex(ValueError, "unknown Lambda"):
+            check_worker_table(folder, {1, 2}, traces)
+        with self.assertRaisesRegex(ValueError, "unbound Lambda"):
+            check_worker_table(folder, known, {})
+        with self.assertRaisesRegex(ValueError, "differ from verified workers"):
+            check_worker_table(folder, known, traces | {1: ["a" * 64]})
+        with tempfile.TemporaryDirectory() as temp, self.assertRaisesRegex(ValueError, "missing"):
+            check_worker_table(Path(temp), known, traces)
+
     def test_rejects_stale_or_inconsistent_trials(self):
         source = ROOT / "results" / "trials.csv"
         r = next(rows_from(source))
@@ -441,6 +456,15 @@ class ExportTests(unittest.TestCase):
                 self.assertEqual(good["fleet_elapsed_s"], 3)
                 self.assertNotIn("offline-test", str(good))
                 self.assertNotIn("boot-id", str(good))
+                seen = set()
+                evidence.closeout(state, 1, ["smoke", "control"], seen)
+                other = {r: h | {"boot": "new-" + r} for r, h in who.items()}
+                for panel in ("smoke", "control"):
+                    fleet.write_json(state / panel / "hosts.json", other)
+                with self.assertRaisesRegex(ValueError, "same reservation"):
+                    evidence.closeout(state, 2, ["smoke", "control"], seen)
+                for panel in ("smoke", "control"):
+                    fleet.write_json(state / panel / "hosts.json", who)
                 for changes in ({"closed": 6}, {"clean": False}, {"allocation": "wrong"}):
                     fleet.write_json(state / "fleet.json", data | changes)
                     with self.assertRaises(ValueError):
