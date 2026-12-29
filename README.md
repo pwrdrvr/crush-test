@@ -33,6 +33,10 @@ crush-test audit-run .crush-test/run-01
 
 This path never checks out, patches, builds or starts the application.
 You control its revision, runtime, CPU placement, network access and teardown.
+For server CPU and context switches per correct response, provide the existing
+service's [process IDs and executable hashes](CLIENT.md#measure-the-service-processes).
+Use a separate [bandwidth calibration](CLIENT.md#check-generator-and-network-headroom)
+to check whether the link has room for more traffic.
 
 ## Example: Tokio and Unslow
 

@@ -38,6 +38,16 @@ schedule across shuffled paired arms. Record binary hashes and raw traces
 outside the guests. Check bandwidth, socket reuse and generator CPU separately
 from server CPU and context switches per validated reply.
 
+For an existing service, use the attachment workflow in the client guide.
+The owner deploys the application. Ask for a version 1 `measurement` on
+the target with its revision, PIDs and executable hashes when comparing
+server costs. Without it, only whole-guest counters are available. Confirm
+the observed processes stayed stable. Use `headroom.generator_cpu_ok`,
+dispatch lag and `headroom.network_ok` separately. Null means unknown.
+The network check needs sustained budgets, NIC counters and a matching
+`link.json` from a separately authorized CLI calibration. Never initiate
+calibration as part of an ordinary HTTP trial.
+
 For a local trace use `crush-test diagnose PLAN TRACE` or
 `crush-test csv PLAN TRACE exceptions` in the operator's terminal. Report
 offered, admitted, correct, dropped, error and deadline counts together.

@@ -28,6 +28,8 @@ struct Args {
 enum Command {
     /// Drive a private listener on a separate, independently managed guest.
     Run(crush_test::attach::Run),
+    /// Measure both directions of a reserved private link on a separate port.
+    Calibrate(crush_test::attach::Calibrate),
     /// Replay the evidence for one attached run, without contacting either host.
     AuditRun { out: PathBuf },
     /// Verify an exported study and optionally create a portable archive.
@@ -129,6 +131,7 @@ async fn main() -> Result<()> {
     }
     let output = match args.command {
         Command::Run(run) => run.run().await?,
+        Command::Calibrate(c) => c.run().await?,
         Command::AuditRun { out } => crush_test::attach::audit(&out)?,
         Command::Verify(v) => v.run()?,
         Command::Report(r) => r.run(&client)?,

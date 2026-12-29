@@ -1,6 +1,9 @@
 //! Attach to reserved, independently managed endpoints. No cloud SDK,
 //! source trees, application builders, firewall changes or guest teardown.
 mod evidence;
+mod link;
+pub use link::Calibrate;
+mod process;
 #[cfg(test)]
 mod tests;
 mod transport;
@@ -29,6 +32,9 @@ pub struct Run {
     /// Private descriptor for an independently deployed listener.
     #[arg(long)]
     target: PathBuf,
+    /// Same-pair bandwidth proof from calibrate.
+    #[arg(long)]
+    link: Option<PathBuf>,
     /// Fresh controller-side checkpoint directory.
     #[arg(long, required_unless_present = "dry_run")]
     out: Option<PathBuf>,
@@ -68,6 +74,9 @@ struct Guest {
     zone: Option<String>,
     #[serde(default)]
     agent_sha256: Option<String>,
+    /// Operator-supplied sustained bandwidth budget, combined directions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sustained_mbps: Option<u64>,
     whole_guest: bool,
     grant: Grant,
 }
@@ -91,6 +100,7 @@ impl Guest {
         );
         ensure!(
             self.ip.is_private()
+                && self.sustained_mbps.is_none_or(|mbps| mbps > 0)
                 && !self.instance.trim().is_empty()
                 && self.zone.as_ref().is_none_or(|z| !z.trim().is_empty())
                 && self.agent_sha256.as_deref().is_none_or(digest_ok),
@@ -116,6 +126,8 @@ impl Guest {
 struct Target {
     host: Guest,
     port: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    measurement: Option<crate::measurement::Measurement>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -123,14 +135,25 @@ struct Target {
 struct Pair {
     generator: Guest,
     target: Target,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    link: Option<Value>,
 }
 
 impl Pair {
+    fn read(generator: &Path, target: &Path, link: Option<&Path>) -> Result<Self> {
+        Ok(Self {
+            generator: serde_json::from_slice(&fs::read(generator)?)?,
+            target: serde_json::from_slice(&fs::read(target)?)?,
+            link: link.map(load).transpose()?,
+        })
+    }
     fn address(&self) -> SocketAddrV4 {
         SocketAddrV4::new(self.target.host.ip, self.target.port)
     }
-    fn validate(&self, plan: &Plan, at: u64) -> Result<u64> {
-        plan.validate()?;
+    fn limit(&self, at: u64) -> Result<u64> {
+        if let Some(spec) = &self.target.measurement {
+            spec.validate()?;
+        }
         let (a, b) = (&self.generator, &self.target.host);
         a.validate(at)?;
         b.validate(at)?;
@@ -150,7 +173,14 @@ impl Pair {
         );
         // Budget for attaching and collecting the trace. The endpoints stop
         // independently of the controller before either owner loses the guest.
-        let until = ga.expires().min(gb.expires()).saturating_sub(30_000);
+        Ok(ga.expires().min(gb.expires()).saturating_sub(30_000))
+    }
+    fn validate(&self, plan: &Plan, at: u64) -> Result<u64> {
+        plan.validate()?;
+        let until = self.limit(at)?;
+        if let Some(proof) = &self.link {
+            link::verify(self, proof, at, None)?;
+        }
         ensure!(
             until.saturating_sub(at) > plan.warmup_ms + plan.seconds * 1000 + 90_000,
             "insufficient reservation window"
@@ -170,6 +200,7 @@ fn preview(pair: &Pair, plan: &Plan, at: u64) -> Result<Value> {
     let until = pair.validate(plan, at)?;
     Ok(
         json!({"profile":check(plan)?,"reservation_window_ms":until-at,"zone_required":pair.generator.zone.is_some(),
+        "process_measurement":pair.target.measurement.is_some(),"link_supplied":pair.link.is_some(),
         "trace_reserve_bytes":trace_bound(plan),"connected":false}),
     )
 }
@@ -191,13 +222,23 @@ pub fn preflight(args: Value) -> Result<Value> {
         plan: Plan,
         generator: Guest,
         target: Target,
+        link: Option<Value>,
     }
     let Input {
         plan,
         generator,
         target,
+        link,
     } = serde_json::from_value(args).context("invalid attachment descriptors")?;
-    preview(&Pair { generator, target }, &plan, clock()?)
+    preview(
+        &Pair {
+            generator,
+            target,
+            link,
+        },
+        &plan,
+        clock()?,
+    )
 }
 
 fn fresh(path: &Path) -> Result<()> {
@@ -215,7 +256,12 @@ fn fresh(path: &Path) -> Result<()> {
 
 impl Run {
     pub async fn run(self) -> Result<Value> {
-        let trial = Trial::read(&self.plan, &self.generator, &self.target)?;
+        let trial = Trial::read(
+            &self.plan,
+            &self.generator,
+            &self.target,
+            self.link.as_deref(),
+        )?;
         if self.dry_run {
             return trial.preview();
         }
@@ -230,13 +276,10 @@ struct Trial {
 }
 
 impl Trial {
-    fn read(plan: &Path, generator: &Path, target: &Path) -> Result<Self> {
+    fn read(plan: &Path, generator: &Path, target: &Path, link: Option<&Path>) -> Result<Self> {
         Ok(Self {
             plan: serde_json::from_slice(&fs::read(plan)?)?,
-            pair: Pair {
-                generator: serde_json::from_slice(&fs::read(generator)?)?,
-                target: serde_json::from_slice(&fs::read(target)?)?,
-            },
+            pair: Pair::read(generator, target, link)?,
         })
     }
     fn preview(&self) -> Result<Value> {
@@ -278,10 +321,12 @@ pub(crate) struct Preset {
 impl Preset {
     pub(crate) fn load(dir: PathBuf) -> Result<Self> {
         let dir = dir.canonicalize()?;
+        let link = dir.join("link.json");
         let trial = Trial::read(
             &dir.join("plan.json"),
             &dir.join("generator.json"),
             &dir.join("target.json"),
+            link.try_exists()?.then_some(link.as_path()),
         )?;
         trial.plan.validate()?;
         let out = dir.join("run");
@@ -301,6 +346,9 @@ impl Preset {
     }
     fn summary(result: Value) -> Value {
         json!({"plan_hash":result["plan_hash"],"kind":result["kind"],
+            "server_cpu_us_per_correct":result["server"]["cpu_us_per_correct"],
+            "server_switches_per_correct":result["server"]["switches_per_correct"],
+            "headroom":result["headroom"],
             "generator_cpu_fraction":result["generator_cpu_fraction"],
             "persistent_lanes":result["persistent_lanes"],"total":result["summary"]["total"]})
     }
@@ -379,14 +427,18 @@ async fn execute(
         until,
     };
     let id = uuid::Uuid::new_v4();
-    let hello = json!({"schema":1,"run":id.to_string(),"source":pair.generator.ip,"target":pair.address(),"until_ms":until});
+    let hello = json!({"schema":2,"run":id.to_string(),"source":pair.generator.ip,"target":pair.address(),"until_ms":until});
+    let mut observer = hello.clone();
+    if let Some(spec) = &pair.target.measurement {
+        observer["measurement"] = json!(spec);
+    }
     let mut record = json!({"hello":hello,"entered_ms":wall});
     let duration = Duration::from_millis((until - wall).min(840_000));
     timeout(duration, async {
         let (t, g) = tokio::try_join!(
             async {
                 target
-                    .request(&hello, 30)
+                    .request(&observer, 30)
                     .await
                     .context("target attachment")
             },
@@ -400,6 +452,10 @@ async fn execute(
         record["target"] = t;
         record["generator"] = g;
         evidence::identities(pair, &record)?;
+        if let Some(link) = &pair.link {
+            link::verify(pair, link, wall, Some(&record))?;
+        }
+        process::ready(pair, &record)?;
         record["arming_ms"] = json!(budget.mark(plan.warmup_ms + plan.seconds * 1000 + 60_000)?);
         save(root.join("session.json"), &record)?;
         record["warm"] = generator
@@ -412,6 +468,7 @@ async fn execute(
             .await
             .context("observe warmed connections")?;
         evidence::peers(pair, &record)?;
+        process::begin(pair, &record)?;
         record["started_ms"] = json!(budget.mark(plan.seconds * 1000 + 45_000)?);
         record["drained"] = generator
             .command("start", plan.seconds + 25)

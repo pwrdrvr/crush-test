@@ -1,5 +1,7 @@
-use crush_driver::host;
-mod link;
+use crush_driver::{
+    host,
+    link::{self, Role},
+};
 mod process;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -20,12 +22,6 @@ const DRIVER: &str = "target/release/crush-driver";
 const HTTP: &str = "unslow/experiments/http/target/release/unslow-http";
 const WEB_PORT: u16 = 17831;
 const PRICE_PORT: u16 = 17832;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Role {
-    Driver,
-    Server,
-}
 
 pub fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -274,13 +270,20 @@ impl Trial {
         match op {
             "listen" => {
                 ensure!(self.role == Role::Server && link_only, "wrong role");
-                self.listener = Some(link::listen(cfg.own)?);
+                self.listener = Some(link::listen(cfg.own, WEB_PORT)?);
                 Ok(json!("ready"))
             }
             "calibrate" => {
                 ensure!(link_only, "invalid phase");
-                let rates =
-                    link::calibrate(self.role, cfg.own, cfg.peer, self.listener.take()).await?;
+                let rates = link::calibrate(
+                    self.role,
+                    cfg.own,
+                    cfg.peer,
+                    WEB_PORT,
+                    self.listener.take(),
+                    None,
+                )
+                .await?;
                 Ok(json!({"mbps": rates, "ena": nic_delta(&self.initial, &nic_stats(&self.dev))}))
             }
             "serve" => {

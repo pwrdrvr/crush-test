@@ -202,21 +202,102 @@ during measurement, allow for the bounded window and drain to finish before
 releasing either guest.
 
 The read-only stdio tool `crush_test_preflight` takes the same three JSON
-values under `plan`, `generator`, and `target`. For private inventory that
+values under `plan`, `generator`, and `target`, plus optional calibration
+evidence under `link`. For private inventory that
 must stay out of chat use the local CLI with `--dry-run` instead. Neither
 offline path establishes placement. That happens during the SSH handshake.
+
+### Measure the service processes
+
+By default the observer measures the entire target guest. For per-service
+costs, add a `measurement` object alongside `port` in `target.json`. For
+example, the object below describes one process. Substitute the actual
+revision, host PID and lowercase SHA-256 of the executable.
+
+```json
+{
+  "version": 1,
+  "revision": "build-42",
+  "processes": [
+    {"pid": 314, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+  ]
+}
+```
+
+List the full service, including prefork workers. Run the observer as an
+account allowed to read their Linux `/proc/PID/{exe,fd,stat,task}` entries.
+The observer pins process directories, hashes each distinct executable
+and verifies ownership of the listener before warmup and the accepted
+sockets before measurement. Through drain, the same processes must own
+the surviving connections. A change in start time, executable identity,
+thread set or affinity during measurement invalidates the result.
+The controller never signals the service. Update the descriptor after
+each deployment. The revision is the operator's label. For an interpreted
+service, the executable hash identifies the interpreter. Record application
+artifacts separately.
+
+The `server` section of `result.json` reports user and system CPU time in
+microseconds, voluntary and involuntary context switches, and each cost
+per byte-correct reply. Zero correct replies give null per-reply costs.
+CPU comes from process clock ticks and switches from all listed threads.
+The snapshots bracket the measured interval and include control overhead
+and unrelated work in those processes. Prefer longer stable windows.
+Threads that appear and disappear entirely between samples can escape
+the switch counts. Use steady worker pools with at most 64 processes and
+2,048 threads in total. Omit `measurement` for workloads with thread churn.
+Never substitute guest CPU for a missing `server` record.
+
+### Check generator and network headroom
+
+Every new run reports generator process and host usage separately. In
+`headroom`, `generator_cpu_ok` requires less than 80% utilization of both
+the host and the usable driver CPUs, plus less than 1% generator steal.
+Usable CPUs are bounded by the affinity mask and the smaller of the worker
+and lane counts, plus one pacing thread for fixed-rate loads. Inspect dispatch lag
+as well. A busy single lane or pacing thread can hide in an average.
+
+For a network verdict, add `sustained_mbps` beside `ssh` on **each** guest.
+Supply a conservative sustained budget in decimal Mbit/s for both directions
+combined. Use a separate calibration while these same guests are reserved
+and otherwise idle. Authorize a dedicated TCP port on the target restricted
+to the generator address only, then remove that access after calibration.
+Crush Test never changes network rules. The dry run sends nothing.
+
+```sh
+crush-test calibrate --generator driver.json --target target.json --port 9001 --dry-run
+# Only after authorization. The probe transfers 776 MiB plus protocol overhead.
+crush-test calibrate --generator driver.json --target target.json --port 9001 --out .crush-test/link
+crush-test run --plan plan.json --generator driver.json --target target.json \
+  --link .crush-test/link/link.json --out .crush-test/run-02
+```
+
+The probe exchanges a 4 MiB warmup and three validated 128 MiB samples in
+each direction over one private connection. The slowest observation at
+either end sets each directional rate. Reuse `link.json` only within the
+same reservations, host descriptors, boots, agent binaries and HTTP port.
+Recalibrate if network conditions change. Ordinary HTTP runs never start
+the probe. A short probe cannot establish sustained throughput by itself.
+
+`network_ok` requires usage below half of each measured rate and half of
+the smaller sustained budget. Usage includes all observed interface bytes
+over the nominal window, counting the higher of sender and receiver totals
+per direction. Any observed allowance exceedance fails the check. Missing
+calibration, budget or complete ENA allowance counters on either guest
+leaves the verdict null unless a known limit already failed. Treat null
+as unknown. Inspect raw counters independently on other network devices.
 
 ### Let an MCP client run one prepared trial
 
 For an authorized experiment, prepare a private directory with
-`generator.json`, `target.json` and `plan.json` as above. Keep this directory,
+`generator.json`, `target.json` and `plan.json` as above. Optionally include
+the matching `link.json`. Calibration is CLI-only. Keep this directory,
 the SSH configuration and PATH under the operator's control. Start
 `crush-test mcp --allow-run DIRECTORY` on the controller. This separate
 capability sends real HTTP traffic to the single preconfigured target.
 Warmup and measured requests can change application state. MCP suppresses
 SSH diagnostics to keep host details out of its logs. The CLI displays them.
 Enable it only for clients trusted to start that trial. Startup snapshots
-all three inputs. There are no per-call host, path or command overrides.
+the inputs. There are no per-call host, path or command overrides.
 
 1. Call `crush_test_ready` to preflight the bound inputs and obtain
    `profile.sha256`. The result omits host addresses and grant IDs.

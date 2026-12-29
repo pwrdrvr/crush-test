@@ -255,6 +255,32 @@ fn attached_cli_and_mcp_preflight_share_checks_without_a_network_or_path() {
         )
     };
     let valid = call(&target);
+    assert_eq!(result["process_measurement"], false);
+    target["measurement"] = json!({"version":1,"revision":"fixture","processes":[
+        {"pid":41,"sha256":"a".repeat(64)}]});
+    let measured = check(&target, "dry");
+    assert!(measured.status.success(), "{measured:?}");
+    let measured: Value = serde_json::from_slice(&measured.stdout).unwrap();
+    assert_eq!(measured["process_measurement"], true);
+    let measured = call(&target);
+    let calibration = cli()
+        .current_dir(folder.path())
+        .args([
+            "calibrate",
+            "--generator",
+            "generator",
+            "--target",
+            "target",
+            "--port",
+            "9001",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap();
+    assert!(calibration.status.success(), "{calibration:?}");
+    let calibration: Value = serde_json::from_slice(&calibration.stdout).unwrap();
+    assert_eq!(calibration["connected"], false);
+    assert_eq!(calibration["calibration_payload_bytes"], 776 * 1024 * 1024);
     for unsupported in ["deadline_at", "deadline", "deadlineMs"] {
         let mut typo = target.clone();
         typo["host"]["grant"][unsupported] = json!(1);
@@ -266,13 +292,17 @@ fn attached_cli_and_mcp_preflight_share_checks_without_a_network_or_path() {
     target["host"]["ip"] = generator["ip"].clone();
     let replies = exchange(
         cli().current_dir(folder.path()).arg("mcp"),
-        &[valid, call(&target)],
+        &[valid, call(&target), measured],
     );
     assert_eq!(
         replies[1]["result"]["structuredContent"]["profile"],
         result["profile"]
     );
     assert_eq!(replies[2]["result"]["isError"], true);
+    assert_eq!(
+        replies[3]["result"]["structuredContent"]["process_measurement"],
+        true
+    );
     assert!(!check(&target, "run").status.success());
     assert_eq!(folder.path().read_dir().unwrap().count(), 3);
 }

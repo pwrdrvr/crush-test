@@ -72,7 +72,7 @@ impl Server {
             tool(
                 "crush_test_preflight",
                 "Validate supplied generator, target and plan values for an attached run. Does not access files, SSH or AWS.",
-                json!({"generator":{"type":"object"},"target":{"type":"object"},"plan":{"type":"object"}}),
+                json!({"generator":{"type":"object"},"target":{"type":"object"},"plan":{"type":"object"},"link":{"type":"object"}}),
                 &["generator", "target", "plan"],
                 false,
             ),

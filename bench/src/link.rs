@@ -1,5 +1,9 @@
 //! Bidirectional calibration on one source-bound private connection.
-use super::{Role, WEB_PORT};
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Driver,
+    Server,
+}
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -14,10 +18,10 @@ use tokio::{
 
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
 
-pub fn listen(own: Ipv4Addr) -> Result<TcpListener> {
+pub fn listen(own: Ipv4Addr, port: u16) -> Result<TcpListener> {
     let socket = TcpSocket::new_v4()?;
     socket.set_reuseaddr(true)?;
-    socket.bind((own, WEB_PORT).into())?;
+    socket.bind((own, port).into())?;
     Ok(socket.listen(1)?)
 }
 
@@ -25,7 +29,9 @@ pub async fn calibrate(
     role: Role,
     own: Ipv4Addr,
     peer: Ipv4Addr,
+    port: u16,
     listener: Option<TcpListener>,
+    run: Option<&str>,
 ) -> Result<Value> {
     let mut stream = match role {
         Role::Server => {
@@ -37,7 +43,7 @@ pub async fn calibrate(
         Role::Driver => {
             let socket = TcpSocket::new_v4()?;
             socket.bind((own, 0).into())?;
-            timeout(IO_TIMEOUT, socket.connect((peer, WEB_PORT).into())).await??
+            timeout(IO_TIMEOUT, socket.connect((peer, port).into())).await??
         }
     };
     ensure!(
@@ -46,7 +52,55 @@ pub async fn calibrate(
         "wrong calibration peer"
     );
     stream.set_nodelay(true)?;
+    if let Some(run) = run {
+        timeout(IO_TIMEOUT, identify(&mut stream, run)).await??;
+    }
     probe(&mut stream, role, [16, 512, 512, 512]).await
+}
+
+async fn identify(stream: &mut (impl AsyncRead + AsyncWrite + Unpin), run: &str) -> Result<()> {
+    ensure!(run.len() == 36, "invalid calibration ID");
+    stream.write_all(run.as_bytes()).await?;
+    let mut received = [0; 36];
+    stream.read_exact(&mut received).await?;
+    ensure!(received == run.as_bytes(), "wrong calibration peer session");
+    Ok(())
+}
+
+#[cfg(unix)]
+pub fn attached(session: &crate::attach::Session, role: Role, port: u16) -> Result<()> {
+    use crate::{
+        attach::{barrier, send},
+        host::{nic_delta, nic_stats},
+    };
+    let hello = &session.hello;
+    let target = *hello.target.ip();
+    let (own, peer) = match role {
+        Role::Server => (target, hello.source),
+        Role::Driver => (hello.source, target),
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(async {
+        let listener = if role == Role::Server {
+            barrier("listen")?;
+            let listener = listen(own, port)?;
+            send(json!({"stage":"listening","port":port}))?;
+            Some(listener)
+        } else {
+            None
+        };
+        barrier("probe")?;
+        let initial = nic_stats(&session.device);
+        let rates = calibrate(role, own, peer, port, listener, Some(&hello.run)).await?;
+        let end = nic_stats(&session.device);
+        ensure!(initial.keys().eq(end.keys()), "NIC counters changed");
+        send(json!({
+            "stage":"calibrated","run":hello.run,"mbps":rates,
+            "ena":nic_delta(&initial,&end)
+        }))
+    })
 }
 
 async fn probe(
@@ -95,6 +149,23 @@ async fn probe(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn calibration_session_cannot_cross_runs() -> Result<()> {
+        tokio::runtime::Builder::new_current_thread()
+            .build()?
+            .block_on(async {
+                for same in [false, true] {
+                    let (mut a, mut b) = tokio::io::duplex(64);
+                    let first = "a".repeat(36);
+                    let other = if same { first.clone() } else { "b".repeat(36) };
+                    let peer = tokio::spawn(async move { identify(&mut a, &first).await });
+                    assert_eq!(identify(&mut b, &other).await.is_ok(), same);
+                    assert_eq!(peer.await?.is_ok(), same);
+                }
+                Ok(())
+            })
+    }
 
     #[test]
     fn in_memory_probe_checks_both_directions_and_skips_warmup() -> Result<()> {

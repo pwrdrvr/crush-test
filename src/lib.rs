@@ -117,6 +117,8 @@ pub mod checkpoint;
 pub mod elastic;
 pub mod fleet;
 pub mod inspect;
+#[path = "../bench/src/measurement.rs"]
+pub mod measurement;
 pub mod pool;
 pub mod remote;
 pub mod report;

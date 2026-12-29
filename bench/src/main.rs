@@ -260,6 +260,10 @@ fn main() -> io::Result<()> {
     let args: Vec<_> = env::args().collect();
     if args.len() == 2 && args[1] == "attach" {
         let session = Session::open(true).map_err(io::Error::other)?;
+        if let Some(port) = session.hello.calibration_port {
+            return crush_driver::link::attached(&session, crush_driver::link::Role::Driver, port)
+                .map_err(io::Error::other);
+        }
         let p: Plan = crush_driver::attach::read().map_err(io::Error::other)?;
         p.validate()?;
         return Builder::new_multi_thread()

@@ -81,10 +81,71 @@ enum Fault {
     WrongClock,
     ReplacedSocket,
     ExtraOutput,
+    Process(Change),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Change {
+    Stable,
+    WrongBinary,
+    OtherListener,
+    MissingOwner,
+    RestartDuringWarmup,
+    RestartDuringRun,
+    ThreadReuse,
+    ThreadExited,
+    ChangedMask,
+    OwnershipTransfer,
+    CounterReset,
+}
+
+fn measurement() -> Value {
+    json!({"version":1,"revision":"example-2026","processes":[
+        {"pid":41,"sha256":"b".repeat(64)},{"pid":42,"sha256":"c".repeat(64)}]})
+}
+
+fn sample(change: Change, stage: u8, sockets: Vec<usize>) -> Value {
+    let last = u64::from(stage == 2);
+    let mut processes = vec![];
+    for pid in [41, 42] {
+        let tasks = [pid, pid + 10].map(|tid| {
+            json!({"tid":tid,"start_ticks":100,"cpus":if pid==41 {"0-2"} else {"2-3"},
+            "voluntary":70+15*last,"involuntary":20+5*last})
+        });
+        processes.push(json!({
+            "identity":{"pid":pid,"start_ticks":100,"device":8,"inode":pid,"sha256":if pid==41 {"b".repeat(64)} else {"c".repeat(64)}},
+            "sockets": if pid==41 {sockets.clone()} else {vec![]},
+            "user_ticks":100+15*last,"system_ticks":50+5*last,"tasks":tasks
+        }));
+    }
+    use Change::*;
+    let p = &mut processes[0];
+    match (stage, change) {
+        (0, WrongBinary) => p["identity"]["sha256"] = json!("d".repeat(64)),
+        (0, OtherListener) | (1, MissingOwner) => p["sockets"] = json!([]),
+        (1, RestartDuringWarmup) | (2, RestartDuringRun) => {
+            p["identity"]["start_ticks"] = json!(101);
+            p["tasks"][0]["start_ticks"] = json!(101);
+            p["tasks"][1]["start_ticks"] = json!(101);
+        }
+        (2, ThreadReuse) => p["tasks"][1]["start_ticks"] = json!(110),
+        (2, ThreadExited) => {
+            p["tasks"].as_array_mut().unwrap().pop();
+        }
+        (2, ChangedMask) => p["tasks"][1]["cpus"] = json!("1"),
+        (2, CounterReset) => p["tasks"][1]["voluntary"] = json!(0),
+        (2, OwnershipTransfer) => processes[1]["sockets"] = p["sockets"].take(),
+        _ => {}
+    }
+    json!({"version":1,"hz":100,"processes":processes})
 }
 
 fn metrics(p: &Plan) -> Value {
-    json!({"seconds":p.seconds as f64 + 0.1,"busy_cores":0.8,"steal_pct":0.0,"rx_mbps":2.0,"tx_mbps":3.2,
+    counters(p.seconds as f64 + 0.1)
+}
+fn counters(seconds: f64) -> Value {
+    json!({"seconds":seconds,"busy_cores":0.4/seconds,"steal_pct":0.0,"rx_mbps":2.0/seconds,"tx_mbps":3.2/seconds,
+        "clock_ticks_per_second":100,"rx_bytes":250000,"tx_bytes":400000,
         "ena_measured":{},"ticks":[20,0,20,400,0,0,0,0]})
 }
 
@@ -117,12 +178,17 @@ async fn endpoint(
         2
     };
     let ip = format!("10.0.0.{n}");
-    let mut ready = json!({"stage":"ready","run":h["run"],"schema":1,"role":if generator{"generator"}else{"target"},
+    let mut ready = json!({"stage":"ready","run":h["run"],"schema":h["schema"],"role":if generator{"generator"}else{"target"},
         "host":{"instance":format!("node-{n}"),"boot":format!("00000000-0000-0000-0000-{boot:012}"),
             "arch":if generator{"x86_64"}else{"aarch64"},"sha256":"a".repeat(64),"addrs":{ip:"eth0"},
             "kernel":"linux","cpu":[0,1,2,3],"zone":"zone-a"}});
     if !generator {
         match f {
+            Fault::Process(change) => {
+                assert_eq!(h["measurement"], measurement());
+                ready["listeners"] = json!([900]);
+                ready["sample"] = sample(change, 0, vec![900]);
+            }
             Fault::OtherInstance => ready["host"]["instance"] = json!("wrong"),
             Fault::LocalAlias => ready["host"]["addrs"]["10.0.0.1"] = json!("eth1"),
             Fault::PartialHello => {
@@ -136,8 +202,31 @@ async fn endpoint(
             }
             _ => {}
         }
+    } else {
+        assert!(h.get("measurement").is_none());
     }
     send(&mut io, ready).await?;
+    if let Some(port) = h.get("calibration_port") {
+        assert!(h.get("measurement").is_none());
+        if !generator {
+            seen.push(receive(&mut io).await?);
+            assert_eq!(seen.last().unwrap(), "listen");
+            send(&mut io, json!({"stage":"listening","port":port})).await?;
+        }
+        seen.push(receive(&mut io).await?);
+        assert_eq!(seen.last().unwrap(), "probe");
+        tokio::time::advance(Duration::from_millis(10)).await;
+        let rates = if generator {
+            json!({"driver":[80,90,100],"server":[110,100,105]})
+        } else {
+            json!({"driver":[85,82,81],"server":[125,99,115]})
+        };
+        return send(
+            &mut io,
+            json!({"stage":"calibrated","run":h["run"],"mbps":rates,"ena":nic()}),
+        )
+        .await;
+    }
     let mut ports = (0..p.lanes).map(|i| 2000 + i).collect::<Vec<_>>();
     if !generator {
         let mut peers = Value::Object(Default::default());
@@ -149,7 +238,13 @@ async fn endpoint(
         }
         seen.push(receive(&mut io).await?);
         assert_eq!(seen.last().unwrap(), "begin");
-        send(&mut io, json!({"stage":"begin","peers":peers})).await?;
+        let annotate = |mut row: Value, stage| {
+            if let Fault::Process(change) = f {
+                row["sample"] = sample(change, stage, ports.iter().map(|n| n + 1).collect());
+            }
+            row
+        };
+        send(&mut io, annotate(json!({"stage":"begin","peers":peers}), 1)).await?;
         seen.push(receive(&mut io).await?);
         assert_eq!(seen.last().unwrap(), "end");
         if f == Fault::LostObserver {
@@ -160,7 +255,7 @@ async fn endpoint(
         }
         send(
             &mut io,
-            json!({"stage":"end","peers":peers,"metrics":metrics(p)}),
+            annotate(json!({"stage":"end","peers":peers,"metrics":metrics(p)}), 2),
         )
         .await?;
         if f == Fault::ExtraOutput {
@@ -228,7 +323,7 @@ async fn independent_clocks_can_drift_but_same_clock_checks_are_exact() {
     let mut record = load(root.join("session.json")).unwrap();
     record["drained"]["elapsed_ns"] = json!(120_000_500_000u64);
     let check = |r: &Value| evidence::audit(root, &pair(), &p, r);
-    record["end"]["metrics"]["seconds"] = json!(119.998);
+    record["end"]["metrics"] = counters(119.998);
     check(&record).unwrap();
     record["drained_ms"] = json!(uint(&record["started_ms"]).unwrap() + 119_995);
     check(&record).unwrap();
@@ -249,6 +344,9 @@ async fn independent_clocks_can_drift_but_same_clock_checks_are_exact() {
 
 async fn simulate(plan: &Plan, root: &Path, f: Fault) -> (Result<Value>, Vec<String>, Vec<String>) {
     let mut pair = pair();
+    if let Fault::Process(_) = f {
+        pair.target.measurement = Some(serde_json::from_value(measurement()).unwrap());
+    }
     if f == Fault::SlowWarm {
         pair.target.host.grant.expires_at = BASE + 122_000;
     }
@@ -280,7 +378,7 @@ async fn simulate(plan: &Plan, root: &Path, f: Fault) -> (Result<Value>, Vec<Str
         endpoint(gb, plan, f, true, &mut g),
         endpoint(tb, plan, f, false, &mut t)
     );
-    if f == Fault::None {
+    if matches!(f, Fault::None | Fault::Process(Change::Stable)) {
         driver.unwrap();
         server.unwrap();
     }
@@ -402,4 +500,242 @@ async fn constant_control_round_trips_and_linear_checkpoint_bound() {
             g.len() + t.len() + 2
         );
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn process_lifetime_and_ownership_barriers() {
+    use Change::*;
+    // Model: each change has a first observable stage. No later barrier
+    // may be released and only complete evidence can become a result.
+    for (change, warm, start) in [
+        (Stable, true, true),
+        (WrongBinary, false, false),
+        (OtherListener, false, false),
+        (MissingOwner, true, false),
+        (RestartDuringWarmup, true, false),
+        (RestartDuringRun, true, true),
+        (ThreadReuse, true, true),
+        (ChangedMask, true, true),
+        (ThreadExited, true, true),
+        (OwnershipTransfer, true, true),
+        (CounterReset, true, true),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (result, g, t) = simulate(&profile(4, 16), dir.path(), Fault::Process(change)).await;
+        assert_eq!(g.contains(&"warm".into()), warm, "{change:?}");
+        assert_eq!(g.contains(&"start".into()), start, "{change:?}");
+        assert_eq!(t.contains(&"end".into()), start, "{change:?}");
+        assert_eq!(dir.path().join("events.gz").exists(), start, "{change:?}");
+        assert_eq!(
+            dir.path().join("result.json").exists(),
+            change == Stable,
+            "{change:?} {result:?}"
+        );
+        if change != Stable {
+            assert!(result.is_err(), "{change:?}");
+            continue;
+        }
+        let result = result.unwrap();
+        let server = &result["server"];
+        assert_eq!(server["revision"], "example-2026");
+        assert_eq!(server["assigned_cpus"], 4);
+        assert_eq!(server["threads"], 4);
+        for (key, value) in [
+            ("user_us", 300000.),
+            ("sys_us", 100000.),
+            ("voluntary", 60.),
+            ("involuntary", 20.),
+            ("user_us_per_correct", 18750.),
+            ("sys_us_per_correct", 6250.),
+            ("cpu_us_per_correct", 25000.),
+            ("switches_per_correct", 5.),
+            ("voluntary_per_correct", 3.75),
+            ("involuntary_per_correct", 1.25),
+        ] {
+            assert_eq!(num(&server[key]).unwrap(), value, "{key}");
+        }
+        assert_eq!(result["headroom"]["generator_cpu_ok"], true);
+        assert!(result["headroom"]["network_ok"].is_null());
+        let path = dir.path().join("pair.json");
+        let mut input = load(&path).unwrap();
+        input["target"]["measurement"]["revision"] = json!("other");
+        save(&path, &input).unwrap();
+        assert!(audit(dir.path()).is_err());
+    }
+}
+
+#[test]
+fn process_contract_rejects_unsupported_or_ambiguous_descriptors() {
+    for (key, value) in [
+        ("/version", json!(2)),
+        ("/revision", json!("\n")),
+        ("/processes", json!([])),
+        ("/processes/0/pid", json!(42)),
+        ("/processes/1/pid", json!(0)),
+        ("/processes/0/sha256", json!("A".repeat(64))),
+        ("/processes/0/sha256", json!("f".repeat(63))),
+    ] {
+        let mut spec = measurement();
+        *spec.pointer_mut(key).unwrap() = value;
+        let mut pair = pair();
+        pair.target.measurement = Some(serde_json::from_value(spec).unwrap());
+        assert!(pair.limit(BASE).is_err(), "{key}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn legacy_host_only_replay_and_raw_counter_checks() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = profile(2, 16);
+    let result = simulate(&p, dir.path(), Fault::None).await.0.unwrap();
+    let mut r = load(dir.path().join("session.json")).unwrap();
+    let audit = |r: &Value| evidence::audit(dir.path(), &pair(), &p, r);
+    assert!(result.get("server").is_none());
+    for (key, value) in [
+        ("/end/metrics/clock_ticks_per_second", json!(0)),
+        ("/end/metrics/rx_bytes", json!(0)),
+        ("/end/metrics/steal_pct", json!(1.0)),
+        ("/drained/metrics/ticks/0", json!(-1)),
+        ("/drained/metrics/busy_cores", json!(0)),
+        ("/drained/metrics/tx_mbps", json!(0.01)),
+    ] {
+        let mut edited = r.clone();
+        *edited.pointer_mut(key).unwrap() = value;
+        assert!(audit(&edited).is_err(), "{key}");
+    }
+    let mut zeroed = r.clone();
+    zeroed["drained"]["metrics"]["rx_bytes"] = json!(0);
+    zeroed["drained"]["metrics"]["rx_mbps"] = json!(0);
+    assert!(audit(&zeroed).is_err());
+    for key in ["hello", "generator", "target"] {
+        r[key]["schema"] = json!(1);
+    }
+    for stage in ["drained", "end"] {
+        for key in ["rx_bytes", "tx_bytes", "clock_ticks_per_second"] {
+            r[stage]["metrics"].as_object_mut().unwrap().remove(key);
+        }
+    }
+    let old = audit(&r).unwrap();
+    assert!(old.get("headroom").is_none() && old.get("server").is_none());
+    assert_eq!(old["summary"], result["summary"]);
+}
+
+fn nic() -> Value {
+    json!({"bw_in_allowance_exceeded":0,"bw_out_allowance_exceeded":0,"pps_allowance_exceeded":0,
+           "conntrack_allowance_exceeded":0,"linklocal_allowance_exceeded":0})
+}
+
+async fn probe(pair: &Pair, port: u16, f: Fault) -> Result<Value> {
+    let (ga, gb) = tokio::io::duplex(127);
+    let (ta, tb) = tokio::io::duplex(127);
+    let mut g = vec![];
+    let mut t = vec![];
+    let origin = Instant::now();
+    let now = || Ok(BASE - 900 + origin.elapsed().as_millis() as u64);
+    let p = profile(4, 16);
+    let (result, driver, server) = tokio::join!(
+        link::calibrate(
+            pair,
+            port,
+            Channel::simulated(ga),
+            Channel::simulated(ta),
+            now
+        ),
+        endpoint(gb, &p, f, true, &mut g),
+        endpoint(tb, &p, f, false, &mut t)
+    );
+    if result.is_ok() {
+        driver.unwrap();
+        server.unwrap();
+        assert_eq!(g, ["probe"]);
+        assert_eq!(t, ["listen", "probe"]);
+    } else {
+        assert!(t.is_empty() && g.is_empty());
+    }
+    result
+}
+
+#[tokio::test(start_paused = true)]
+async fn probe_barriers_and_headroom_model() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let p = profile(4, 16);
+    simulate(&p, dir.path(), Fault::None).await.0?;
+    let mut trial = load(dir.path().join("session.json"))?;
+    let mut hosts = pair();
+    hosts.generator.sustained_mbps = Some(100);
+    hosts.target.host.sustained_mbps = Some(50);
+    for (port, fault) in [
+        (80, Fault::None),
+        (8080, Fault::None),
+        (8081, Fault::SameBoot),
+        (8081, Fault::OtherInstance),
+        (8081, Fault::Stalled),
+    ] {
+        assert!(probe(&hosts, port, fault).await.is_err());
+    }
+    let proof = probe(&hosts, 8081, Fault::None).await?;
+    let verify = |p: &Pair, v: &Value| link::verify(p, v, BASE, Some(&trial));
+    verify(&hosts, &proof)?;
+    for (path, value) in [
+        ("/finished_ms", json!(BASE + 1)),
+        ("/hello/calibration_port", json!(8080)),
+        (
+            "/target/host/boot",
+            json!("00000000-0000-0000-0000-000000000003"),
+        ),
+        ("/generator/host/sha256", json!("f".repeat(64))),
+        ("/samples/target/run", trial["hello"]["run"].clone()),
+        ("/samples/generator/mbps/driver", json!([1, 2])),
+        ("/samples/target/ena/pps_allowance_exceeded", json!(1)),
+    ] {
+        let mut bad = proof.clone();
+        *bad.pointer_mut(path).unwrap() = value;
+        assert!(verify(&hosts, &bad).is_err(), "accepted {path}");
+    }
+    hosts.generator.grant.allocation_id = "other".into();
+    assert!(verify(&hosts, &proof).is_err());
+    hosts.generator.grant.allocation_id = "alloc-1".into();
+
+    let audit = |hosts: &Pair, r: &Value| -> Result<Value> {
+        Ok(evidence::audit(dir.path(), hosts, &p, r)?["headroom"].clone())
+    };
+    for stage in ["drained", "end"] {
+        trial[stage]["metrics"]["ena_measured"] = nic();
+    }
+    assert!(audit(&hosts, &trial)?["network_ok"].is_null());
+    hosts.link = Some(proof);
+    let good = audit(&hosts, &trial)?;
+    assert_eq!(good["network_ok"], true);
+    assert_eq!(good["probe_to_target_mbps"], 80.);
+    assert_eq!(good["probe_to_generator_mbps"], 99.);
+    assert_eq!(good["sustained_budget_mbps"], 50.);
+    hosts.link.as_mut().unwrap()["samples"]["generator"]["ena"] = json!({});
+    assert!(audit(&hosts, &trial)?["network_ok"].is_null());
+    hosts.link.as_mut().unwrap()["samples"]["generator"]["ena"] = nic();
+    for (n, expected) in [(0, json!(true)), (1, json!(false)), (2, Value::Null)] {
+        for stage in ["drained", "end"] {
+            let mut changed = trial.clone();
+            let nic = &mut changed[stage]["metrics"]["ena_measured"];
+            if n == 2 {
+                nic.as_object_mut()
+                    .unwrap()
+                    .remove("pps_allowance_exceeded");
+            } else {
+                nic["pps_allowance_exceeded"] = json!(n);
+            }
+            assert_eq!(audit(&hosts, &changed)?["network_ok"], expected);
+        }
+    }
+    let mut high = trial.clone();
+    high["drained"]["user_us"] = json!(1_500_000);
+    assert_eq!(audit(&hosts, &high)?["generator_cpu_ok"], false);
+    for (load, expected) in [(21.7, true), (21.8, false), (40., false)] {
+        let mut changed = trial.clone();
+        changed["drained"]["metrics"]["tx_bytes"] = json!((load * 125000.) as u64);
+        changed["drained"]["metrics"]["tx_mbps"] = json!(load / 1.1);
+        assert_eq!(audit(&hosts, &changed)?["network_ok"], expected);
+    }
+    hosts.link.as_mut().unwrap()["samples"]["target"]["mbps"]["server"][1] = json!(6.4);
+    assert_eq!(audit(&hosts, &trial)?["network_ok"], false);
+    Ok(())
 }

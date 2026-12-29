@@ -19,7 +19,12 @@ pub(super) fn identities(pair: &Pair, r: &Value) -> Result<()> {
     let id = uuid::Uuid::parse_str(text(&hello["run"])?)?;
     ensure!(
         !id.is_nil()
-            && hello["schema"] == 1
+            && (hello["schema"] == 2
+                || (hello["schema"] == 1
+                    && pair.target.measurement.is_none()
+                    && pair.link.is_none()
+                    && pair.generator.sustained_mbps.is_none()
+                    && pair.target.host.sustained_mbps.is_none()))
             && hello["source"] == pair.generator.ip.to_string()
             && hello["target"] == pair.address().to_string(),
         "wrong endpoint or protocol"
@@ -33,7 +38,7 @@ pub(super) fn identities(pair: &Pair, r: &Value) -> Result<()> {
         let host = &ready["host"];
         ensure!(
             ready["stage"] == "ready"
-                && ready["schema"] == 1
+                && ready["schema"] == hello["schema"]
                 && ready["run"] == hello["run"]
                 && ready["role"] == role,
             "unbound {role} response"
@@ -89,7 +94,7 @@ pub(super) fn warm(p: &Plan, r: &Value) -> Result<()> {
 }
 
 type Peers = BTreeMap<SocketAddrV4, u64>;
-fn observed(v: &Value) -> Result<Peers> {
+pub(super) fn observed(v: &Value) -> Result<Peers> {
     let map: Peers = serde_json::from_value(v.clone())?;
     let ids = map.values().collect::<BTreeSet<_>>();
     ensure!(
@@ -138,6 +143,7 @@ pub(super) fn audit(root: &Path, pair: &Pair, p: &Plan, r: &Value) -> Result<Val
     let end = uint(&r["finished_ms"])?;
     ensure!(
         r["hello"]["until_ms"] == until
+            && r["hello"].get("calibration_port").is_none()
             && [entered, arm, start, drained, saved, end].is_sorted()
             && end < until
             && until - arm > p.warmup_ms + p.seconds * 1000 + 60_000
@@ -194,13 +200,20 @@ pub(super) fn audit(root: &Path, pair: &Pair, p: &Plan, r: &Value) -> Result<Val
         }
     }
     let cpus = list(&r["generator"]["host"]["cpu"])?.len();
-    Ok(json!({
-        "schema":1,"kind":"attached-http","plan_hash":r["warm"]["plan_hash"],
+    let mut out = json!({
+        "schema":r["hello"]["schema"],"kind":"attached-http","plan_hash":r["warm"]["plan_hash"],
         "evidence_sha256":digest(&json!({"pair":pair,"session":r})),
         "generator_arch":r["generator"]["host"]["arch"],"target_arch":r["target"]["host"]["arch"],
         "assigned_generator_cpus":cpus,"generator_cpu_fraction":usage/1e6/seconds/cpus as f64,
         "generator_counters":driver, "target_host_counters":r["end"]["metrics"],
         "warmed_lanes":before.len(),"persistent_lanes":after.len(),
         "summary":summary
-    }))
+    });
+    if let Some(server) = process::report(pair, r, uint(&summary["total"]["correct"])?)? {
+        out["server"] = server;
+    }
+    if out["schema"] == 2 {
+        out["headroom"] = link::headroom(pair, p, r, &out)?;
+    }
+    Ok(out)
 }

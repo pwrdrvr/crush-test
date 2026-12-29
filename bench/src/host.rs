@@ -183,6 +183,8 @@ impl Window {
         let busy = ticks[0] + ticks[1] + ticks[2] + ticks[5] + ticks[6];
         Ok(json!({
             "seconds": seconds,
+            "clock_ticks_per_second":hz,
+            "rx_bytes":end.rx-before.rx,"tx_bytes":end.tx-before.tx,
             "busy_cores": busy as f64 / hz as f64 / seconds,
             "steal_pct": 100.0 * ticks[7] as f64 / total as f64,
             "ticks": ticks,
