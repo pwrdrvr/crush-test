@@ -1,6 +1,3 @@
-node_modules
-dist/
-cdk.out/
 # Off-host driver and ignored benchmark state
 /bench/target/
 __pycache__/

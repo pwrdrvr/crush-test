@@ -141,9 +141,7 @@ sends the next request as soon as a connection is free.
 - [Operator guide](bench/GUIDE.md): installation, AWS setup and running a study
 - [Measurement reference](bench/README.md): panels, metrics, trace format and recovery
 - [Results](bench/results/README.md): the full example study and its data
-- [Legacy oha and k6 Lambda tools](docs/legacy-oha-k6.md): the original 2025 CDK
-  construct, `@pwrdrvr/crush-test-cdk`
 
 ## License
 
-MIT. See [LICENSE](packages/cdk-construct/LICENSE).
+MIT. See [LICENSE](LICENSE).

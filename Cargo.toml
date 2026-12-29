@@ -11,7 +11,7 @@ description = "Portable off-host HTTP benchmark client and stdio MCP server"
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 csv = "1"
-zip = {version = "0.6", default-features = false, features=["deflate"]}
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2"] }
 tar = "0.4"
 similar = "2.7"
 fs2 = "0.4"
@@ -20,7 +20,7 @@ anyhow = "1"
 base64 = "0.22"
 clap = { version = "4.6", features = ["derive", "env"] }
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
-rmcp = { version = "=3.11.0", default-features = false, features = ["server", "transport-io"] }
+rmcp = { version = "=3.17.1", default-features = false, features = ["server", "skill-digest", "transport-io"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = {version = "1", features=["float_roundtrip"]}
 sha2 = "0.10"
