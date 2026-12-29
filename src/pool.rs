@@ -127,6 +127,7 @@ fn check_native(data: &[u8]) -> Result<()> {
 fn zip_files(entries: &[(&str, &[u8])], mode: u32, method: CompressionMethod) -> Result<Vec<u8>> {
     let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
     let options = SimpleFileOptions::default()
+        .system(zip::System::Unix)
         .unix_permissions(mode)
         .compression_method(method)
         .last_modified_time(zip::DateTime::default());
@@ -179,6 +180,7 @@ impl Archive {
     fn inspect(raw: Vec<u8>) -> Result<Self> {
         ensure!(raw.len() as u64 <= LIMIT, "archive too large");
         let mut zip = ZipArchive::new(Cursor::new(&raw))?;
+        ensure!(!zip.has_duplicate_names(), "duplicate layer file name");
         ensure!(zip.len() == 2, "unexpected layer files");
         let mut summary = json!({"archive_sha256":hex_digest(&raw)});
         for (name, key) in [(DRIVER, "driver_sha256"), (BOOTSTRAP, "bootstrap_sha256")] {
@@ -1038,25 +1040,35 @@ mod tests {
                 .is_err()
             );
         }
-        // ZipWriter rejects duplicate names. Rename the second entry in both
-        // the local header and central directory to exercise the reader too.
-        let alias = DRIVER.to_ascii_uppercase();
-        let mut duplicate = zip_files(
-            &[(DRIVER, &elf(1)), (&alias, &elf(2))],
-            0o755,
-            CompressionMethod::Stored,
-        )?;
-        let mut renamed = 0;
-        for i in 0..=duplicate.len() - alias.len() {
-            let name = &mut duplicate[i..i + alias.len()];
-            if name == alias.as_bytes() {
-                name.copy_from_slice(DRIVER.as_bytes());
-                renamed += 1;
-            }
-        }
-        assert_eq!(renamed, 2);
-        assert!(Archive::inspect(duplicate).is_err());
         assert!(Archive::inspect(placeholder()?).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn reject_duplicate_names_in_complete_worker_layer() -> Result<()> {
+        for repeated in [DRIVER, BOOTSTRAP] {
+            // ZipWriter rejects duplicate names. Rename a third valid entry
+            // in both headers while keeping both required binaries present.
+            let alias = repeated.to_ascii_uppercase();
+            let mut raw = zip_files(
+                &[(DRIVER, &elf(1)), (BOOTSTRAP, &elf(2)), (&alias, &elf(3))],
+                0o755,
+                CompressionMethod::Stored,
+            )?;
+            let mut renamed = 0;
+            for i in 0..=raw.len() - alias.len() {
+                let name = &mut raw[i..i + alias.len()];
+                if name == alias.as_bytes() {
+                    name.copy_from_slice(repeated.as_bytes());
+                    renamed += 1;
+                }
+            }
+            assert_eq!(renamed, 2);
+            assert!(
+                Archive::inspect(raw).is_err(),
+                "accepted duplicate {repeated}"
+            );
+        }
         Ok(())
     }
 
