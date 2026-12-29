@@ -102,7 +102,7 @@ fn offline_stdio_serves_the_complete_skill_and_runs_without_a_path() {
     assert!(replies[6]["error"].is_object());
     assert_eq!(r(7)["prompts"][0]["name"], "crush-test");
     assert_eq!(r(8)["messages"][0]["content"]["text"], SKILL);
-    assert_eq!(r(9)["tools"].as_array().unwrap().len(), 5);
+    assert_eq!(r(9)["tools"].as_array().unwrap().len(), 6);
     assert_eq!(r(10)["structuredContent"]["markdown"], SKILL);
     assert_eq!(r(11)["structuredContent"], plan);
     assert_eq!(r(12)["structuredContent"]["scheduled"], 100000);
@@ -134,7 +134,7 @@ fn explicit_aws_flag_enables_discovery_without_per_call_profile_selection() {
             ("tools/call", json!({"name":"crush_test_doctor"})),
         ],
     );
-    assert_eq!(result[1]["result"]["tools"].as_array().unwrap().len(), 6);
+    assert_eq!(result[1]["result"]["tools"].as_array().unwrap().len(), 7);
     assert!(result[2]["error"].is_object());
     assert_eq!(
         result[3]["result"]["structuredContent"]["aws_profile_source"],
@@ -198,4 +198,190 @@ fn pinned_estimates_and_validation() {
             .status
             .success()
     );
+}
+
+#[test]
+fn attached_cli_and_mcp_preflight_share_checks_without_a_network_or_path() {
+    let folder = tempfile::tempdir().unwrap();
+    let plan: Value = serde_json::from_str(profile("steady").unwrap()).unwrap();
+    let host = |id: &str, ip: &str| {
+        json!({
+            "ssh":id,"instance":id,"ip":ip,"whole_guest":true,
+            "grant":{"allocationId":"two-guests","resourceId":"example","outcome":"granted",
+                "units":2,"grantedAt":1,"expiresAt":4_000_000_000_000u64}
+        })
+    };
+    let generator = host("generator-a", "10.0.0.1");
+    let mut target = json!({"host":host("target-b","10.0.0.2"),"port":9876});
+    let check = |target: &Value, verb: &str| {
+        for (name, object) in [
+            ("plan", &plan),
+            ("generator", &generator),
+            ("target", target),
+        ] {
+            fs::write(
+                folder.path().join(name),
+                serde_json::to_vec(object).unwrap(),
+            )
+            .unwrap();
+        }
+        let mut cmd = cli();
+        cmd.current_dir(folder.path()).args([
+            "run",
+            "--plan",
+            "plan",
+            "--generator",
+            "generator",
+            "--target",
+            "target",
+        ]);
+        if verb == "run" {
+            cmd.args(["--out", "should-not-exist"]);
+        } else {
+            cmd.arg("--dry-run");
+        }
+        cmd.output().unwrap()
+    };
+    let dry = check(&target, "dry");
+    assert!(dry.status.success(), "{dry:?}");
+    let result: Value = serde_json::from_slice(&dry.stdout).unwrap();
+    assert_eq!(result["connected"], false);
+    assert!(!result.to_string().contains("10.0."));
+    let call = |target: &Value| {
+        (
+            "tools/call",
+            json!({"name":"crush_test_preflight",
+        "arguments":{"generator":generator,"target":target,"plan":plan}}),
+        )
+    };
+    let valid = call(&target);
+    target["host"]["ip"] = generator["ip"].clone();
+    let replies = exchange(
+        cli().current_dir(folder.path()).arg("mcp"),
+        &[valid, call(&target)],
+    );
+    assert_eq!(
+        replies[1]["result"]["structuredContent"]["profile"],
+        result["profile"]
+    );
+    assert_eq!(replies[2]["result"]["isError"], true);
+    assert!(!check(&target, "run").status.success());
+    assert_eq!(folder.path().read_dir().unwrap().count(), 3);
+}
+
+#[test]
+fn opt_in_stdio_is_bound_to_one_trial_and_refuses_overrides() {
+    let folder = tempfile::tempdir().unwrap();
+    let dir = folder.path();
+    let plan: Value = serde_json::from_str(profile("steady").unwrap()).unwrap();
+    let host = |n| {
+        json!({"ssh":format!("node-{n}"),"ip":format!("10.2.0.{n}"),"instance":format!("vm-{n}"),
+        "whole_guest":true,"grant":{"allocationId":format!("receipt-{n}"),"resourceId":"example",
+            "grantedAt":1,"expiresAt":4_000_000_000_000u64,"units":1,"outcome":"granted"}})
+    };
+    for (file, value) in [
+        ("generator.json", host(1)),
+        ("target.json", json!({"host":host(2),"port":8000})),
+        ("plan.json", plan),
+    ] {
+        fs::write(dir.join(file), serde_json::to_vec(&value).unwrap()).unwrap();
+    }
+    let replies = exchange(
+        cli().args(["mcp", "--allow-run"]).arg(dir),
+        &[
+            ("tools/list", json!({})),
+            ("tools/call", json!({"name":"crush_test_ready"})),
+            (
+                "tools/call",
+                json!({"name":"crush_test_run","arguments":{"plan_hash":"bad","target":"somewhere"}}),
+            ),
+            (
+                "tools/call",
+                json!({"name":"crush_test_run","arguments":{"plan_hash":"bad"}}),
+            ),
+            ("tools/call", json!({"name":"crush_test_audit_run"})),
+        ],
+    );
+    let run = replies[1]["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "crush_test_run")
+        .unwrap();
+    assert_eq!(run["annotations"]["readOnlyHint"], false);
+    assert_eq!(replies[2]["result"]["structuredContent"]["claimed"], false);
+    assert!(replies[3]["error"].is_object());
+    assert_eq!(replies[4]["result"]["isError"], true);
+    assert_eq!(replies[5]["result"]["isError"], true);
+    assert!(!json!(replies).to_string().contains("receipt-1"));
+    assert!(!dir.join("run").exists());
+}
+
+// The real subprocess path, with a closed PATH containing only a reporting
+// stand-in. A refused handshake must consume the one-shot claim without
+// any load, recovery command, deployment or resource management.
+#[cfg(unix)]
+#[test]
+fn one_shot_mcp_stops_at_refused_ssh_handshake_and_cannot_restart() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let p: crush_test::plan::Plan = serde_json::from_str(profile("steady").unwrap()).unwrap();
+    let digest = crush_test::check(&p).unwrap()["sha256"].clone();
+    let host = |n| {
+        json!({"ssh":format!("node-{n}"),"ip":format!("10.2.0.{n}"),"instance":format!("vm-{n}"),
+        "whole_guest":true,"grant":{"allocationId":format!("receipt-{n}"),"resourceId":"example",
+            "grantedAt":1,"expiresAt":4_000_000_000_000u64,"units":1,"outcome":"granted"}})
+    };
+    for (file, value) in [
+        ("generator.json", host(1)),
+        ("target.json", json!({"host":host(2),"port":8000})),
+        ("plan.json", json!(p)),
+    ] {
+        fs::write(root.join(file), serde_json::to_vec(&value).unwrap()).unwrap();
+    }
+    let ssh = root.join("ssh");
+    fs::write(
+        &ssh,
+        r#"#!/bin/sh
+set -eu
+IFS= read -r hello
+echo "$*" >> invocations
+echo '{}'
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&ssh, fs::Permissions::from_mode(0o700)).unwrap();
+    let run = || {
+        (
+            "tools/call",
+            json!({"name":"crush_test_run","arguments":{"plan_hash":digest}}),
+        )
+    };
+    let attempt = || {
+        exchange(
+            cli()
+                .env("PATH", root)
+                .current_dir(root)
+                .args(["mcp", "--allow-run", "."]),
+            &[
+                run(),
+                run(),
+                ("tools/call", json!({"name":"crush_test_ready"})),
+            ],
+        )
+    };
+    let replies = attempt();
+    assert_eq!(replies[1]["result"]["isError"], true);
+    assert_eq!(replies[2]["result"]["isError"], true);
+    assert_eq!(replies[3]["result"]["structuredContent"]["claimed"], true);
+    let log = fs::read_to_string(root.join("invocations")).unwrap();
+    assert_eq!(log.lines().count(), 2);
+    assert!(
+        log.contains("-- node-1 crush-driver attach") && log.contains("-- node-2 crush-observer")
+    );
+    assert_eq!(log.matches("StrictHostKeyChecking=yes").count(), 2);
+    assert_eq!(attempt()[1]["result"]["isError"], true);
+    assert_eq!(log, fs::read_to_string(root.join("invocations")).unwrap());
+    assert!(!root.join("run/result.json").exists());
 }

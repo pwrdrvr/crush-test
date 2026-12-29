@@ -26,6 +26,10 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Drive a private listener on a separate, independently managed guest.
+    Run(crush_test::attach::Run),
+    /// Replay the evidence for one attached run, without contacting either host.
+    AuditRun { out: PathBuf },
     /// Verify an exported study and optionally create a portable archive.
     Verify(crush_test::verify::Verify),
     /// Replay and export a fresh multi-pair report.
@@ -101,6 +105,9 @@ enum Command {
     Mcp {
         #[arg(long)]
         allow_aws: bool,
+        /// Bind one operator-provided directory for a single attached HTTP run.
+        #[arg(long)]
+        allow_run: Option<PathBuf>,
     },
 }
 
@@ -121,6 +128,8 @@ async fn main() -> Result<()> {
         crush_test::study::handle_signals();
     }
     let output = match args.command {
+        Command::Run(run) => run.run().await?,
+        Command::AuditRun { out } => crush_test::attach::audit(&out)?,
         Command::Verify(v) => v.run()?,
         Command::Report(r) => r.run(&client)?,
         Command::Elastic(e) => e.run(&client).await?,
@@ -180,7 +189,10 @@ async fn main() -> Result<()> {
         Command::Skill => return Ok(io::stdout().write_all(SKILL.as_bytes())?),
         Command::Identity => client.identity().await?,
         Command::Pool { action } => action.run(&client).await?,
-        Command::Mcp { allow_aws } => return mcp::serve(client, allow_aws).await,
+        Command::Mcp {
+            allow_aws,
+            allow_run,
+        } => return mcp::serve(client, allow_aws, allow_run).await,
     };
     writeln!(io::stdout(), "{output}")?;
     Ok(())

@@ -1,5 +1,5 @@
 //! One immutable profile per stdio connection. No path or shell tools.
-use crate::{DOCS, PROFILES, SKILL, Study, catalog, check, cloud::Client, profile};
+use crate::{DOCS, PROFILES, SKILL, Study, attach::Preset, catalog, check, cloud::Client, profile};
 use anyhow::{Result, ensure};
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt, model::*, service::RequestContext};
 use serde_json::{Value, json};
@@ -45,6 +45,7 @@ fn skill() -> Skill {
 struct Server {
     client: Client,
     tools: Vec<Tool>,
+    preset: Option<Preset>,
 }
 
 fn tool(
@@ -65,9 +66,16 @@ fn tool(
 }
 
 impl Server {
-    fn new(client: Client, allow_aws: bool) -> Self {
+    fn new(client: Client, allow_aws: bool, preset: Option<Preset>) -> Self {
         let panels = catalog();
         let mut tools = vec![
+            tool(
+                "crush_test_preflight",
+                "Validate supplied generator, target and plan values for an attached run. Does not access files, SSH or AWS.",
+                json!({"generator":{"type":"object"},"target":{"type":"object"},"plan":{"type":"object"}}),
+                &["generator", "target", "plan"],
+                false,
+            ),
             tool(
                 "crush_test_skill",
                 "Read the bundled off-host benchmark skill or its client, operator and measurement guides.",
@@ -119,10 +127,48 @@ impl Server {
                 tools.push(tool("crush_test_pool_status","Read worker placement, access, readiness and deployed layer metadata without invoking workers.",json!({}),&[],true));
             }
         }
-        Self { client, tools }
+        if preset.is_some() {
+            tools.push(tool(
+                "crush_test_ready",
+                "Inspect the operator-bound attachment and plan digest without connecting.",
+                json!({}),
+                &[],
+                false,
+            ));
+            tools.push(tool("crush_test_run","Send HTTP traffic once to the operator-bound target. Requires explicit authorization. Use the digest from crush_test_ready.",
+                json!({"plan_hash":{"type":"string","pattern":"^[a-f0-9]{64}$"}}),&["plan_hash"],true)
+                .with_annotations(ToolAnnotations::new().read_only(false).destructive(false).idempotent(false).open_world(true)));
+            tools.push(tool(
+                "crush_test_audit_run",
+                "Replay the bound trial offline and return aggregate counts and latencies.",
+                json!({}),
+                &[],
+                false,
+            ));
+        }
+        Self {
+            client,
+            tools,
+            preset,
+        }
     }
     async fn run(&self, name: &str, args: Value) -> Result<Value> {
+        let preset = || {
+            self.preset
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("no bound run"))
+        };
         match name {
+            "crush_test_ready" => preset()?.preview(),
+            "crush_test_run" => {
+                preset()?
+                    .run(args["plan_hash"].as_str().unwrap_or_default())
+                    .await
+            }
+            "crush_test_audit_run" => preset()?
+                .audit()
+                .map_err(|_| anyhow::anyhow!("no matching complete run")),
+            "crush_test_preflight" => crate::attach::preflight(args),
             "crush_test_skill" => {
                 let path = match args.get("path") {
                     None => "SKILL.md",
@@ -156,7 +202,7 @@ impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().enable_resources().enable_prompts().enable_skills().build())
           .with_server_info(Implementation::new(NAME,env!("CARGO_PKG_VERSION")))
-          .with_instructions("Read skill://crush-test/SKILL.md or call crush_test_skill. This server plans and checks experiments. It cannot launch resources, invoke workers or generate traffic.")
+          .with_instructions("Read skill://crush-test/SKILL.md or call crush_test_skill. Planning and checks are read-only. Only crush_test_run sends traffic and requires an operator-bound trial and authorization.")
     }
     async fn list_tools(
         &self,
@@ -264,12 +310,16 @@ impl ServerHandler for Server {
     }
 }
 
-pub async fn serve(client: Client, allow_aws: bool) -> Result<()> {
+pub async fn serve(
+    client: Client,
+    allow_aws: bool,
+    allow_run: Option<std::path::PathBuf>,
+) -> Result<()> {
     ensure!(
         !allow_aws || client.selected(),
         "--allow-aws requires a profile at startup"
     );
-    let service = Server::new(client, allow_aws)
+    let service = Server::new(client, allow_aws, allow_run.map(Preset::load).transpose()?)
         .serve(rmcp::transport::stdio())
         .await?;
     service.waiting().await?;

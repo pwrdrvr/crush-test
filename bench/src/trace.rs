@@ -45,6 +45,10 @@ pub type Trace = Vec<Vec<Event>>;
 
 pub fn write(path: &Path, plan: &Plan, trace: &Trace) -> io::Result<()> {
     let file = OpenOptions::new().write(true).create_new(true).open(path)?;
+    encode(file, plan, trace)?.sync_all()
+}
+
+pub fn encode<W: Write>(file: W, plan: &Plan, trace: &Trace) -> io::Result<W> {
     let mut out = BufWriter::with_capacity(128 * 1024, GzEncoder::new(file, Compression::fast()));
     out.write_all(b"CT01")?;
     out.write_all(&plan.hash())?;
@@ -57,10 +61,7 @@ pub fn write(path: &Path, plan: &Plan, trace: &Trace) -> io::Result<()> {
             out.write_all(&[row.status as u8])?;
         }
     }
-    out.into_inner()
-        .map_err(|e| e.into_error())?
-        .finish()?
-        .sync_all()
+    out.into_inner().map_err(|e| e.into_error())?.finish()
 }
 
 fn number(r: &mut impl Read) -> io::Result<u64> {

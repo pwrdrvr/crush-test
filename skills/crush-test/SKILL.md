@@ -6,8 +6,12 @@ description: Plan off-host HTTP comparisons, check load profiles and interpret a
 # Crush Test
 
 Use this skill for HTTP load planning and measurement review. The native MCP
-does offline calculations and optional read-only AWS checks. It cannot start a
-benchmark or allocate resources.
+does offline calculations and optional read-only AWS checks. It cannot
+allocate resources. Only `mcp --allow-run DIRECTORY` enables a single
+operator-bound trial. When present, use `crush_test_ready`, confirm the
+requested experiment and authorization, then pass `profile.sha256` as
+`plan_hash` to `crush_test_run`. This sends real traffic. Afterward call
+`crush_test_audit_run` to replay totals. Never retry a failed trial blindly.
 
 1. Call `crush_test_doctor` to check the client version and profile selection.
    Do not ask for secrets. The operator binds one profile when starting MCP.
@@ -42,6 +46,16 @@ due-to-reply latency. Exclude windows with insufficient headroom and say why.
 Keep private state and identifiers out of reports.
 
 ## Operate from the CLI
+
+For an independently deployed service, prefer `crush-test run`. Use
+`crush_test_preflight` with plan, generator and target objects for an
+offline check when the operator permits sharing those values. Otherwise
+use `run --plan PLAN --generator DRIVER --target TARGET --dry-run` locally.
+After authorization replace `--dry-run` with `--out FRESH_DIRECTORY`.
+Use `audit-run DIRECTORY` to replay the checkpoint. See the client guide
+for installation and reservation fields. The application owner manages
+deployment, network access and cleanup. Guest CPU is a host-wide measure.
+Do not present it as process CPU.
 
 Use `crush-test docs operator` for launch prerequisites, commands and cleanup.
 The installed Rust CLI owns the whole workflow. Verify source staging offline

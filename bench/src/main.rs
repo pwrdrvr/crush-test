@@ -4,6 +4,7 @@ mod http;
 mod plan;
 mod trace;
 
+use crush_driver::{attach::Session, host::Window};
 use http::Lane;
 use plan::{MAX_RECORDS, Mode, NS, Plan, check};
 use serde_json::{Value, json};
@@ -144,7 +145,8 @@ async fn measure(
     plan: Arc<Plan>,
     source: Ipv4Addr,
     target: SocketAddrV4,
-    output: &Path,
+    output: Option<&Path>,
+    session: Option<&Session>,
 ) -> io::Result<()> {
     plan::validate_target(source, target)?;
     // Also reject a second interface on the generator itself. This local bind
@@ -154,7 +156,7 @@ async fn measure(
         Err(err) => return Err(err),
         Ok(_) => return Err(io::Error::other("target is a local interface")),
     }
-    check(!output.exists(), "trace exists")?;
+    check(output.is_none_or(|path| !path.exists()), "trace exists")?;
     let mut lanes = Vec::new();
     let mut ports = Vec::new();
     for _ in 0..plan.lanes {
@@ -190,6 +192,10 @@ async fn measure(
     }
     emit(json!({"stage":"warm","ports":ports,"warm_calls":warm,"plan_hash":hex(&plan.hash())}))?;
     wait("start")?;
+    let counters = session
+        .map(|s| Window::start(&s.device))
+        .transpose()
+        .map_err(io::Error::other)?;
     let base = usage();
     let t0 = Instant::now();
     for go in barriers {
@@ -222,14 +228,24 @@ async fn measure(
     }
     let elapsed_ns = now(t0);
     let after = usage();
-    emit(
-        json!({"stage":"drained","elapsed_ns":elapsed_ns,"user_us":after[0]-base[0],"sys_us":after[1]-base[1],
-                "voluntary":after[2]-base[2],"involuntary":after[3]-base[3]}),
-    )?;
+    let mut drained = json!({"stage":"drained","elapsed_ns":elapsed_ns,"user_us":after[0]-base[0],"sys_us":after[1]-base[1],
+                "voluntary":after[2]-base[2],"involuntary":after[3]-base[3]});
+    if let (Some(window), Some(s)) = (counters, session) {
+        drained["metrics"] = window
+            .stop(&s.device, &Default::default())
+            .map_err(io::Error::other)?;
+    }
+    emit(drained)?;
     wait("close")?;
     drop(held);
-    trace::write(output, &plan, &data)?;
-    emit(trace::summarize(&plan, &data)?)
+    if let Some(output) = output {
+        trace::write(output, &plan, &data)?;
+        emit(trace::summarize(&plan, &data)?)
+    } else {
+        // The controller replays once off-host. Avoid a second sort, a
+        // temporary trace on the guest or base64 expansion over the wire.
+        trace::encode(io::stdout().lock(), &plan, &data)?.flush()
+    }
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -242,6 +258,22 @@ fn hex(bytes: &[u8]) -> String {
 
 fn main() -> io::Result<()> {
     let args: Vec<_> = env::args().collect();
+    if args.len() == 2 && args[1] == "attach" {
+        let session = Session::open(true).map_err(io::Error::other)?;
+        let p: Plan = crush_driver::attach::read().map_err(io::Error::other)?;
+        p.validate()?;
+        return Builder::new_multi_thread()
+            .worker_threads(p.workers)
+            .enable_all()
+            .build()?
+            .block_on(measure(
+                Arc::new(p),
+                session.hello.source,
+                session.hello.target,
+                None,
+                Some(&session),
+            ));
+    }
     check(
         args.len() >= 3,
         "usage: crush-driver check PLAN | replay|diagnose PLAN TRACE | csv PLAN TRACE [FILTER] | measure PLAN TRACE SOURCE_IP TARGET:PORT",
@@ -275,7 +307,8 @@ fn main() -> io::Result<()> {
                 Arc::new(p),
                 args[4].parse().map_err(io::Error::other)?,
                 args[5].parse().map_err(io::Error::other)?,
-                Path::new(&args[3]),
+                Some(Path::new(&args[3])),
+                None,
             )),
         _ => Err(io::Error::other("invalid command or argument count")),
     }

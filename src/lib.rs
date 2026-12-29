@@ -110,6 +110,7 @@ impl Study {
         )
     }
 }
+pub mod attach;
 pub mod audit;
 pub mod bundle;
 pub mod checkpoint;

@@ -9,9 +9,30 @@ it was meant to measure. Crush Test runs a native Rust driver on its own guest,
 can fix every arrival time in advance, and records what happened to each request.
 
 For each request the driver records when it was due, when it was released, when
-it was first written, and when the reply was validated byte for byte. The Rust
+the driver started the write, and when the reply was validated byte for byte. The Rust
 controller runs the variants in balanced, paired blocks, then replays the raw
 traces to build the report.
+
+## Test your own server
+
+Deploy the application yourself. Use `crush-test run` to attach to a reserved
+generator and an independently reserved target over SSH. An x86-64 generator
+can measure a service on Arm64, or vice versa. The two machines exchange HTTP.
+Each runs a native executable built for its own architecture.
+
+Follow the [attachment guide](CLIENT.md#attach-to-your-own-server) to install
+the driver and read-only observer and supply the private host descriptors.
+Check the plan and reservations offline before starting a run.
+
+```sh
+mkdir -p .crush-test
+crush-test run --plan plan.json --generator driver.json --target target.json --dry-run
+crush-test run --plan plan.json --generator driver.json --target target.json --out .crush-test/run-01
+crush-test audit-run .crush-test/run-01
+```
+
+This path never checks out, patches, builds or starts the application.
+You control its revision, runtime, CPU placement, network access and teardown.
 
 ## Example: Tokio and Unslow
 
@@ -69,9 +90,10 @@ Neither sends load. To analyze an existing trace use
 Start `crush-test mcp` over stdio. The server includes the operator skill
 at `skill://crush-test/SKILL.md` and exposes it through `crush_test_skill`.
 It runs offline by default. [Client setup](CLIENT.md) covers the embedded
-tools and optional read-only AWS checks with a profile selected at startup.
+tools, optional read-only AWS checks, and the separate opt-in flag for
+[one prepared HTTP trial](CLIENT.md#let-an-mcp-client-run-one-prepared-trial).
 
-## Run it in the cloud
+## Reproduce the reference study in the cloud
 
 **These runs create AWS resources and cost money.** Cloud commands take
 `--config NAME`, which points to a private file outside this repository. The
@@ -88,7 +110,7 @@ timings describe the traffic source as well as the server.
 The published pilot covered 450 comparison windows on five guest pairs. It cost
 an estimated $6.93 at list prices.
 
-## How it works
+## How the reference study works
 
 ```mermaid
 flowchart LR
@@ -126,8 +148,8 @@ sends the next request as soon as a connection is free.
 
 - The driver sends plain HTTP/1.1 `POST` requests to private addresses. It has no
   TLS, HTTP/2 or public-endpoint support.
-- The only complete cloud study is the Unslow basket service. Another service
-  needs its own adapter, expected responses and server counters.
+- Attached HTTP runs report client timings and host counters. Application
+  CPU comparisons need separate process counters.
 - The EC2 launcher and reservation system are not included.
 - A plan is limited to 512 connections, 120 seconds and 250,000 scheduled
   requests/s. These are safety limits, not promised throughput.

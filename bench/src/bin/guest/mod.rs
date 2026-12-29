@@ -1,4 +1,4 @@
-mod host;
+use crush_driver::host;
 mod link;
 mod process;
 
@@ -35,7 +35,10 @@ pub fn run() -> Result<()> {
         _ => bail!("usage: crush-guest driver|server"),
     };
     ensure!(cfg!(target_os = "linux"), "crush-guest requires Linux");
-    let host = host::identity()?;
+    let mut host = host::identity()?;
+    host["server_hash"] = json!(host::sha(std::path::Path::new(HTTP))?);
+    let driver = std::path::Path::new(DRIVER);
+    host["driver_hash"] = json!(driver.is_file().then(|| host::sha(driver)).transpose()?);
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?

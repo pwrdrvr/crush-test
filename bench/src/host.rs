@@ -1,4 +1,3 @@
-use super::{DRIVER, HTTP};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -48,14 +47,11 @@ pub fn identity() -> Result<Value> {
             addrs.insert(addr["local"].as_str().context("local address")?, name);
         }
     }
-    let driver = Path::new(DRIVER);
     Ok(json!({
         "cpu": affinity(0)?,
         "boot": fs::read_to_string("/proc/sys/kernel/random/boot_id")?.trim(),
-        "instance": fs::read_to_string("/var/lib/cloud/data/instance-id")?.trim(),
+        "instance": machine_id()?.trim(),
         "addrs": addrs,
-        "server_hash": sha(Path::new(HTTP))?,
-        "driver_hash": driver.is_file().then(|| sha(driver)).transpose()?,
         "kernel": fs::read_to_string("/proc/sys/kernel/osrelease")?.trim(),
     }))
 }
@@ -196,6 +192,16 @@ impl Window {
             "ena_warm": nic_delta(initial, &self.warmed),
             "ena_measured": nic_delta(&self.warmed, counters),
         }))
+    }
+}
+
+fn machine_id() -> Result<String> {
+    match fs::read_to_string("/var/lib/cloud/data/instance-id") {
+        Ok(id) => Ok(id),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            Ok(fs::read_to_string("/etc/machine-id")?)
+        }
+        Err(err) => Err(err.into()),
     }
 }
 
