@@ -4,6 +4,7 @@ mod evidence;
 mod link;
 pub use link::Calibrate;
 mod process;
+pub mod series;
 #[cfg(test)]
 mod tests;
 mod transport;
@@ -286,6 +287,14 @@ impl Trial {
         preview(&self.pair, &self.plan, clock()?)
     }
     async fn run(&self, root: &Path, diagnostics: fn() -> std::process::Stdio) -> Result<Value> {
+        self.run_pinned(root, diagnostics, None).await
+    }
+    async fn run_pinned(
+        &self,
+        root: &Path,
+        diagnostics: fn() -> std::process::Stdio,
+        expected_hosts: Option<&str>,
+    ) -> Result<Value> {
         self.preview()?;
         fresh(root)?;
         let _lock = claim(root)?;
@@ -297,7 +306,16 @@ impl Trial {
             diagnostics(),
         )?;
         let target = Channel::connect(&self.pair.target.host.ssh, "crush-observer", diagnostics())?;
-        execute(root, &self.plan, &self.pair, generator, target, clock).await?;
+        execute(
+            root,
+            &self.plan,
+            &self.pair,
+            generator,
+            target,
+            clock,
+            expected_hosts,
+        )
+        .await?;
         let result = evidence::audit(
             root,
             &self.pair,
@@ -415,6 +433,7 @@ async fn execute(
     mut generator: Channel,
     mut target: Channel,
     now: impl Fn() -> Result<u64>,
+    expected_hosts: Option<&str>,
 ) -> Result<()> {
     let start = Instant::now();
     let wall = now()?;
@@ -453,6 +472,12 @@ async fn execute(
         record["target"] = t;
         record["generator"] = g;
         evidence::identities(pair, &record)?;
+        if let Some(expected) = expected_hosts {
+            ensure!(
+                series::host_hash(&record) == expected,
+                "changed series guest or agent identity"
+            );
+        }
         if let Some(link) = &pair.link {
             link::verify(pair, link, wall, Some(&record))?;
         }
@@ -497,16 +522,24 @@ async fn execute(
 
 /// Offline replay is the only path to a published run summary.
 pub fn audit(root: &Path) -> Result<Value> {
-    let result = replay(root)?;
+    let (result, _, _) = audited_window(root)?;
+    Ok(result)
+}
+fn audited_window(root: &Path) -> Result<(Value, Pair, Value)> {
+    let (result, pair, session) = replay_window(root)?;
     ensure!(
         load(root.join("result.json"))? == result,
         "run result differs from replay"
     );
-    Ok(result)
+    Ok((result, pair, session))
 }
+#[cfg(test)]
 fn replay(root: &Path) -> Result<Value> {
+    Ok(replay_window(root)?.0)
+}
+fn replay_window(root: &Path) -> Result<(Value, Pair, Value)> {
     let plan: Plan = serde_json::from_slice(&fs::read(root.join("plan.json"))?)?;
     let pair: Pair = serde_json::from_slice(&fs::read(root.join("pair.json"))?)?;
     let record = load(root.join("session.json"))?;
-    evidence::audit(root, &pair, &plan, &record)
+    Ok((evidence::audit(root, &pair, &plan, &record)?, pair, record))
 }

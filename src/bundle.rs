@@ -30,6 +30,7 @@ pub fn driver() -> Sources {
         "src/diagnose.rs",
         "src/http.rs",
         "src/plan.rs",
+        "src/payload.rs",
         "src/bin/bootstrap.rs",
         "src/bin/worker/mod.rs",
         "src/bin/crush-guest.rs",
@@ -43,7 +44,9 @@ pub fn driver() -> Sources {
         "src/bin/guest/mod.rs",
         "src/bin/guest/process.rs",
         "src/bin/guest/tests.rs",
-        "profiles/steady.json"
+        "profiles/steady.json",
+        "profiles/mixed.json",
+        "profiles/http.json"
     );
     files
 }

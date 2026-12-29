@@ -21,14 +21,16 @@ pub const SKILL: &str = include_str!("../skills/crush-test/SKILL.md");
 pub const DOCS: &str = include_str!("../CLIENT.md");
 pub const OPERATOR: &str = include_str!("../bench/GUIDE.md");
 pub const REFERENCE: &str = include_str!("../bench/README.md");
-pub const PROFILES: &[&str] = &["steady", "burst", "capacity"];
+pub const PROFILES: &[&str] = &["http", "mixed", "steady", "burst", "capacity"];
 
 pub fn profile(name: &str) -> Result<&'static str> {
     Ok(match name {
+        "http" => include_str!("../bench/profiles/http.json"),
+        "mixed" => include_str!("../bench/profiles/mixed.json"),
         "steady" => include_str!("../bench/profiles/steady.json"),
         "burst" => include_str!("../bench/profiles/burst.json"),
         "capacity" => include_str!("../bench/profiles/capacity.json"),
-        _ => anyhow::bail!("choose steady, burst or capacity"),
+        _ => anyhow::bail!("choose a profile from {}", PROFILES.join(", ")),
     })
 }
 

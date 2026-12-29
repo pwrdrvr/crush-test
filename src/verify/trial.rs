@@ -56,8 +56,8 @@ fn check_trial(r: &mut Value, job: &Value, probed: bool) -> Result<()> {
     ensure!(
         r["driver_workers"] == plan.workers
             && r["route"] == route.path
-            && r["request_bytes"] == route.request.len()
-            && r["response_bytes"] == route.response.len()
+            && r["request_bytes"] == route.request.bound()
+            && r["response_bytes"] == route.response.bound()
             && r["plan_sha256"]
                 == format!("{:x}", sha2::digest::Output::<Sha256>::from(plan.hash())),
         "profile changed"
@@ -75,7 +75,7 @@ fn check_trial(r: &mut Value, job: &Value, probed: bool) -> Result<()> {
     ensure!(
         window > 0
             && window + count(r, "drained")? == n
-            && n.checked_mul(route.response.len() as u64) == Some(count(r, "validated_bytes")?),
+            && n.checked_mul(route.response.bound() as u64) == Some(count(r, "validated_bytes")?),
         "drain or byte accounting"
     );
     ensure!(

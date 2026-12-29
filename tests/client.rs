@@ -102,7 +102,7 @@ fn offline_stdio_serves_the_complete_skill_and_runs_without_a_path() {
     assert!(replies[6]["error"].is_object());
     assert_eq!(r(7)["prompts"][0]["name"], "crush-test");
     assert_eq!(r(8)["messages"][0]["content"]["text"], SKILL);
-    assert_eq!(r(9)["tools"].as_array().unwrap().len(), 6);
+    assert_eq!(r(9)["tools"].as_array().unwrap().len(), 7);
     assert_eq!(r(10)["structuredContent"]["markdown"], SKILL);
     assert_eq!(r(11)["structuredContent"], plan);
     assert_eq!(r(12)["structuredContent"]["scheduled"], 100000);
@@ -134,7 +134,7 @@ fn explicit_aws_flag_enables_discovery_without_per_call_profile_selection() {
             ("tools/call", json!({"name":"crush_test_doctor"})),
         ],
     );
-    assert_eq!(result[1]["result"]["tools"].as_array().unwrap().len(), 7);
+    assert_eq!(result[1]["result"]["tools"].as_array().unwrap().len(), 8);
     assert!(result[2]["error"].is_object());
     assert_eq!(
         result[3]["result"]["structuredContent"]["aws_profile_source"],
@@ -198,6 +198,27 @@ fn pinned_estimates_and_validation() {
             .status
             .success()
     );
+}
+
+#[test]
+fn frozen_profile_digests_are_unchanged() {
+    for (name, digest) in [
+        (
+            "steady",
+            "9561723d405c84dee9a3a74cbf56bc06266ce721055043b21dccfff433b092db",
+        ),
+        (
+            "burst",
+            "8f08ca2bdfa6bd07b8fef138ebc225fc92d0bb3516a8a4233f5800eebcac3242",
+        ),
+        (
+            "capacity",
+            "db0f589a226bbd646bdd8b7514e961cbb0f37831e708ffe74d683136d712a651",
+        ),
+    ] {
+        let plan = serde_json::from_str(profile(name).unwrap()).unwrap();
+        assert_eq!(crush_test::check(&plan).unwrap()["sha256"], digest);
+    }
 }
 
 #[test]
@@ -436,4 +457,69 @@ echo '{}'
     assert_eq!(attempt()[1]["result"]["isError"], true);
     assert_eq!(log, fs::read_to_string(root.join("invocations")).unwrap());
     assert!(!root.join("run/result.json").exists());
+}
+
+#[test]
+fn series_preview_matches_stdio_and_refuses_the_wrong_arm_offline() {
+    let folder = tempfile::tempdir().unwrap();
+    let dir = folder.path();
+    let command = |args: &[&str]| {
+        cli()
+            .current_dir(dir)
+            .arg("series")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let output = |args: &[&str]| {
+        let out = command(args);
+        assert!(out.status.success(), "{out:?}");
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    let spec = output(&["example"]);
+    fs::write(dir.join("spec"), serde_json::to_vec(&spec).unwrap()).unwrap();
+    let planned = output(&["plan", "spec", "--out", "study"]);
+    assert_eq!(planned["count"], 48);
+    let mcp = exchange(
+        cli().arg("mcp").current_dir(dir),
+        &[(
+            "tools/call",
+            json!({"name":"crush_test_series_plan","arguments":{"spec":spec}}),
+        )],
+    );
+    assert_eq!(mcp[1]["result"]["structuredContent"], planned);
+    let next = output(&["next", "study"]);
+    let arm = &next["deployment"];
+    let guest = |id| {
+        json!({"ssh":format!("host-{id}"),"instance":format!("host-{id}"),
+        "ip":format!("10.0.0.{id}"),"whole_guest":true,"agent_sha256":"e".repeat(64),
+        "grant":{"outcome":"granted","resourceId":"pool","units":1,
+            "allocationId":format!("guest-{id}"),"grantedAt":1,"expiresAt":4_000_000_000_000u64}})
+    };
+    let mut target = json!({"host":guest(2),"port":8080,"measurement":{"version":1,"revision":arm["revision"],
+        "processes":[{"pid":7,"sha256":arm["executables"][0]}]}});
+    let dry = [
+        "run",
+        "study",
+        "--slot",
+        "1",
+        "--generator",
+        "driver",
+        "--target",
+        "target",
+        "--dry-run",
+    ];
+    let write =
+        |name: &str, v: &Value| fs::write(dir.join(name), serde_json::to_vec(v).unwrap()).unwrap();
+    write("driver", &guest(1));
+    write("target", &target);
+    assert_eq!(output(&dry)["preflight"]["connected"], false);
+    target["measurement"]["revision"] = json!("not-this-deployment");
+    write("target", &target);
+    assert!(!command(&dry).status.success());
+    assert!(!dir.join("study/window-0001").exists());
+    let mut order = planned;
+    order["windows"][0]["point"] = json!({"rate":1});
+    write("study/order.json", &order);
+    assert!(!command(&["next", "study"]).status.success());
 }

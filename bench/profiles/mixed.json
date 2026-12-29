@@ -1,0 +1,43 @@
+{
+  "mode": "queued",
+  "lanes": 32,
+  "rate": 2000,
+  "seconds": 15,
+  "warmup_ms": 2000,
+  "burst": 8,
+  "deadline_us": 5000,
+  "workers": 4,
+  "routes": [
+    {
+      "name": "echo",
+      "method": "POST",
+      "host": "service.example",
+      "path": "/echo",
+      "sequence": "none",
+      "request": {"template": "{\"lane\":${lane},\"seq\":${sequence},\"id\":${index}}"},
+      "response": {"template": "{\"lane\":${lane},\"seq\":${sequence},\"id\":${index}}"}
+    },
+    {
+      "name": "binary",
+      "method": "PUT",
+      "host": "service.example",
+      "path": "/blob",
+      "content_type": "application/octet-stream",
+      "expected_status": 201,
+      "sequence": "none",
+      "request": {"base64": "AP+A"},
+      "response": {"base64": "AP+A"}
+    },
+    {
+      "name": "empty",
+      "method": "GET",
+      "host": "service.example",
+      "path": "/empty",
+      "sequence": "none",
+      "expected_status": 204,
+      "request": "",
+      "response": ""
+    }
+  ],
+  "seed": 12
+}

@@ -70,6 +70,13 @@ impl Server {
         let panels = catalog();
         let mut tools = vec![
             tool(
+                "crush_test_series_plan",
+                "Validate a comparison design and return balanced paired windows. Offline, no file access or traffic.",
+                json!({"spec":{"type":"object"}}),
+                &["spec"],
+                false,
+            ),
+            tool(
                 "crush_test_preflight",
                 "Validate supplied generator, target and plan values for an attached run. Does not access files, SSH or AWS.",
                 json!({"generator":{"type":"object"},"target":{"type":"object"},"plan":{"type":"object"},"link":{"type":"object"}}),
@@ -169,6 +176,7 @@ impl Server {
                 .audit()
                 .map_err(|_| anyhow::anyhow!("no matching complete run")),
             "crush_test_preflight" => crate::attach::preflight(args),
+            "crush_test_series_plan" => crate::attach::series::preview(args["spec"].clone()),
             "crush_test_skill" => {
                 let path = match args.get("path") {
                     None => "SKILL.md",

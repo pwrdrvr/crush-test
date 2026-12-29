@@ -48,8 +48,13 @@ impl Event {
                 && p.burst <= p.lanes as u64
                 && p.routes.len() == 1
                 && matches!(p.routes[0].path.as_str(), "/quote" | "/fork")
-                && p.routes[0].request.len() <= 1024
-                && p.routes[0].response.len() <= 1024,
+                && p.routes[0].method.is_none()
+                && p.routes[0].host.is_none()
+                && p.routes[0].content_type.is_none()
+                && p.routes[0].expected_status.is_none()
+                && p.routes[0].sequence == crate::plan::Sequence::Echo
+                && matches!(&p.routes[0].request,crate::plan::Body::Text(s) if s.len()<=1024)
+                && matches!(&p.routes[0].response,crate::plan::Body::Text(s) if s.len()<=1024),
             "unsupported scenario"
         );
         Ok(target)

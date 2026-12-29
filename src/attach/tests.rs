@@ -4,6 +4,7 @@ use super::*;
 use crate::trace::{Event, Status};
 use std::cell::Cell;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
+mod series_cases;
 
 const BASE: u64 = 1_900_000_000_000;
 fn pair() -> Pair {
@@ -337,11 +338,17 @@ async fn endpoint(
     seen.push(receive(&mut io).await?);
     assert_eq!(seen.last().unwrap(), "close");
     let mut data = vec![vec![]; p.lanes];
-    for i in 0..p.rate * p.seconds {
-        let due = (1_000_000_000u64 * i) / p.rate;
+    let capacity = p.mode == crate::plan::Mode::Capacity;
+    let rate = if capacity {
+        p.lanes as u64 * 10
+    } else {
+        p.rate
+    };
+    for i in 0..rate * p.seconds {
+        let due = (1_000_000_000u64 * (i - i % p.burst)) / rate;
         data[i as usize % p.lanes].push(Event {
             due,
-            release: due + 100,
+            release: if capacity { due } else { due + 100 },
             send: due + 200,
             end: due + 1000,
             status: Status::Correct,
@@ -417,7 +424,8 @@ async fn simulate(plan: &Plan, root: &Path, f: Fault) -> (Result<Value>, Vec<Str
             &pair,
             Channel::simulated(ga),
             Channel::simulated(ta),
-            clock
+            clock,
+            None
         ),
         endpoint(gb, plan, f, true, &mut g),
         endpoint(tb, plan, f, false, &mut t)

@@ -26,6 +26,8 @@ Check the plan and reservations offline before starting a run.
 
 ```sh
 mkdir -p .crush-test
+crush-test profile http > plan.json
+# Edit plan.json to match your service, including the exact response bytes.
 crush-test run --plan plan.json --generator driver.json --target target.json --dry-run
 crush-test run --plan plan.json --generator driver.json --target target.json --out .crush-test/run-01
 crush-test audit-run .crush-test/run-01
@@ -37,6 +39,22 @@ For server CPU and context switches per correct response, provide the existing
 service's [process IDs and executable hashes](CLIENT.md#measure-the-service-processes).
 Use a separate [bandwidth calibration](CLIENT.md#check-generator-and-network-headroom)
 to check whether the link has room for more traffic.
+
+## Compare deployments
+
+Use a [comparison series](CLIENT.md#compare-deployments) to test identical
+scheduled traffic on a reference and one or more candidates. You can also
+sweep persistent connection counts to find the best sustained goodput you
+observed. The controller shuffles each block, records one window at a time
+and replays the traces into an offline HTML report with JSON and CSV data.
+
+```sh
+crush-test series example > design.json
+crush-test series plan design.json
+```
+
+These commands only preview an example. Set the workload, revision labels
+and executable hashes in your own design before measuring anything.
 
 ## Example: Tokio and Unslow
 
@@ -78,14 +96,15 @@ git clone https://github.com/pwrdrvr/crush-test.git
 cd crush-test
 cargo +1.100.1 install --locked --path .
 crush-test doctor
-crush-test profile steady > steady.json
-crush-test check steady.json
-crush-test plan quick
+crush-test profile mixed > mixed.json
+crush-test check mixed.json
+crush-test series example > design.json
+crush-test series plan design.json
 crush-test verify bench/results
 ```
 
-`check` validates the profile and prints its digest. `plan quick` estimates
-the time, disk space and cost reserve for a separate, fixed 32-trial study.
+`check` validates the profile and prints its digest. `series plan` shows
+the scheduled windows, profile hashes and trace storage bound.
 Neither sends load. To analyze an existing trace use
 `crush-test diagnose PLAN TRACE`.
 

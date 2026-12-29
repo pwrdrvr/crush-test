@@ -241,12 +241,15 @@ pub fn summarize(plan: &Plan, trace: &Trace) -> io::Result<Value> {
                 check(e.send == 0 && e.end == 0, "dropped arrival was sent")?;
             }
             let route = plan.route(idx);
-            all.record(plan, e, route.response.len());
+            let bytes = route
+                .response
+                .len_at(crate::plan::Variables::arrival(idx, plan.lanes));
+            all.record(plan, e, bytes);
             if multiple {
                 by_route
-                    .entry(&route.path)
+                    .entry(route.key())
                     .or_default()
-                    .record(plan, e, route.response.len());
+                    .record(plan, e, bytes);
             }
         }
         per_lane.push(calls);
@@ -273,7 +276,13 @@ pub fn summarize(plan: &Plan, trace: &Trace) -> io::Result<Value> {
         .map(|(k, v)| (k, v.finish(plan)))
         .collect();
     if !multiple {
-        routes.insert(&plan.routes[0].path, stats.clone());
+        routes.insert(plan.routes[0].key(), stats.clone());
+    } else {
+        for r in &plan.routes {
+            routes
+                .entry(r.key())
+                .or_insert_with(|| Stats::default().finish(plan));
+        }
     }
     Ok(json!({"total":stats,"routes":routes,"lane_calls":per_lane}))
 }
@@ -296,9 +305,62 @@ mod tests {
                 path: "/fork".into(),
                 request: "".into(),
                 response: "ok".into(),
+                ..crate::plan::Fixture::default()
             }],
         }
     }
+    #[test]
+    fn dynamic_and_binary_route_totals_match_offered_ordinals() -> io::Result<()> {
+        let mut p: Plan = serde_json::from_str(include_str!("../profiles/mixed.json"))?;
+        p.lanes = 4;
+        p.rate = 120;
+        p.seconds = 1;
+        p.mode = Mode::Bounded;
+        p.validate()?;
+        let mut t = vec![vec![]; p.lanes];
+        let (mut bytes, mut correct, mut busy) = (0usize, 0, 0);
+        for i in 0..120usize {
+            let due = (i / 8 * 8) as u64 * NS / 120;
+            let dropped = i % 8 >= 4;
+            if i % 3 == 0 {
+                if dropped {
+                    busy += 1;
+                } else {
+                    correct += 1;
+                    bytes += format!(r#"{{"lane":{},"seq":{},"id":{i}}}"#, i % 4, i / 4).len();
+                }
+            }
+            t[i % 4].push(Event {
+                due,
+                release: due,
+                send: if dropped { 0 } else { due + 1 },
+                end: if dropped { 0 } else { due + 2 },
+                status: if dropped {
+                    Status::Busy
+                } else {
+                    Status::Correct
+                },
+            });
+        }
+        let summary = summarize(&p, &t)?;
+        let echo = &summary["routes"]["echo"];
+        assert_eq!(echo["correct"], correct);
+        assert_eq!(echo["dropped"], busy);
+        assert_eq!(echo["validated_bytes"], bytes);
+        assert_eq!(summary["routes"]["binary"]["validated_bytes"], 60);
+        assert_eq!(summary["total"]["validated_bytes"], bytes + 60);
+        let mut csv = Vec::new();
+        crate::arrivals::export(&p, &t, "all", &mut csv)?;
+        let exported = String::from_utf8(csv).unwrap();
+        let total: usize = exported
+            .lines()
+            .skip(1)
+            .map(|row| row.split(',').nth(11).unwrap().parse::<usize>().unwrap())
+            .sum();
+        assert_eq!(total, bytes + 60);
+        Ok(())
+    }
+
     #[test]
     fn bounded_uses_due_not_wakeup_and_preserves_drain() {
         let p = plan();

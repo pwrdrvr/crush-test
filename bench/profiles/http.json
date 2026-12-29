@@ -1,0 +1,23 @@
+{
+  "mode": "bounded",
+  "lanes": 32,
+  "rate": 1000,
+  "seconds": 15,
+  "warmup_ms": 2000,
+  "burst": 1,
+  "deadline_us": 5000,
+  "workers": 4,
+  "routes": [
+    {
+      "name": "health",
+      "method": "GET",
+      "host": "service.example",
+      "path": "/health",
+      "sequence": "none",
+      "expected_status": 200,
+      "request": "",
+      "response": "ok\n"
+    }
+  ],
+  "seed": 7
+}

@@ -108,7 +108,7 @@ async fn run_lane(
             e.status = Status::Busy;
         } else {
             let r = plan.route(a.index);
-            lane.prepare(r, a.index);
+            lane.prepare(r, plan::Variables::arrival(a.index, plan.lanes));
             let mut written = false;
             e.send = now(t0);
             let response = timeout(
@@ -159,21 +159,20 @@ async fn measure(
     check(output.is_none_or(|path| !path.exists()), "trace exists")?;
     let mut lanes = Vec::new();
     let mut ports = Vec::new();
+    let max_response = plan.max_response();
     for _ in 0..plan.lanes {
-        let lane = Lane::open(source, target).await?;
+        let lane = Lane::open(source, target, max_response).await?;
         ports.push(lane.port()?);
         lanes.push(lane);
     }
-    let until = Instant::now() + Duration::from_millis(plan.warmup_ms);
+    let until = tokio::time::Instant::now() + Duration::from_millis(plan.warmup_ms);
     let mut warming = Vec::new();
     for (id, mut lane) in lanes.into_iter().enumerate() {
         let p = plan.clone();
         warming.push(tokio::spawn(async move {
             let spacing =
                 Duration::from_nanos((NS * p.lanes as u64).checked_div(p.rate).unwrap_or(0));
-            let n = lane
-                .warm(p.route(id as u64), u64::MAX - id as u64, until, spacing)
-                .await?;
+            let n = lane.warm(&p, id, until, spacing).await?;
             Ok::<_, io::Error>((lane, n))
         }));
     }

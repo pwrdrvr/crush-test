@@ -15,15 +15,24 @@ requested experiment and authorization, then pass `profile.sha256` as
 
 1. Call `crush_test_doctor` to check the client version and profile selection.
    Do not ask for secrets. The operator binds one profile when starting MCP.
-2. Call `crush_test_profile` with `name` set to `steady`, `burst` or `capacity`.
+2. Call `crush_test_profile` with `name` set to `http` for plain GET or
+   `mixed` for templates, binary bodies and several routes. The original
+   `steady`, `burst` and `capacity` examples require a sequence echo.
    Pass that object as `plan` to `crush_test_check`. Record the returned hash.
    A capacity run has no fixed scheduled count. It measures throughput at a
    given concurrency. Use fixed rates to compare tail latency at matched load.
-3. Call `crush_test_plan` with `{"panels":["quick"]}` for a reference study.
+3. For a comparison call `crush_test_series_plan` with a `spec` object from
+   `crush-test series example` adapted to the requested arms and settings.
+   Use identical clients and a separate reservation for each guest. The
+   application owner prepares the deployment for each numbered slot.
+   See the client guide for `series next`, `series run` and `series report`.
+   Report exclusions and distinguish matched latency from best observed
+   stable goodput. The MCP series planner is offline.
+4. Call `crush_test_plan` with `{"panels":["quick"]}` for a reference study.
    This estimates the pinned Unslow experiment independently of custom
    profiles. Report the estimated trials, time and storage. Treat the dollar
    reserve as a planning allowance. It does not authorize spending.
-4. If the operator requested live verification and enabled cloud tools, use
+5. If the operator requested live verification and enabled cloud tools, use
    `crush_test_identity` and `crush_test_pool_status`. Confirm the account
    was checked, the pool is ready and the memory matches. A pool can be idle
    while its network interfaces are inactive. Never treat it as a reserved

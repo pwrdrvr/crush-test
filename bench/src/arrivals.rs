@@ -58,7 +58,9 @@ pub fn export(plan: &Plan, rows: &Trace, filter: &str, mut out: impl Write) -> i
             write!(
                 out,
                 "{index},{lane},{},{},{},",
-                route.path, e.due, e.release
+                route.key(),
+                e.due,
+                e.release
             )?;
             if e.dropped() {
                 writeln!(out, ",,{status},0,0,0,0,{},,,", e.release - e.due)?;
@@ -71,7 +73,13 @@ pub fn export(plan: &Plan, rows: &Trace, filter: &str, mut out: impl Write) -> i
                     u8::from(late),
                     u8::from(missed),
                     u8::from(drained),
-                    if e.valid() { route.response.len() } else { 0 },
+                    if e.valid() {
+                        route
+                            .response
+                            .len_at(crate::plan::Variables::arrival(index, plan.lanes))
+                    } else {
+                        0
+                    },
                     e.release - e.due,
                     available - e.release,
                     e.send - available,

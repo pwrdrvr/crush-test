@@ -28,6 +28,11 @@ struct Args {
 enum Command {
     /// Drive a private listener on a separate, independently managed guest.
     Run(crush_test::attach::Run),
+    /// Plan paired off-host comparisons, run one slot or export replayed results.
+    Series {
+        #[command(subcommand)]
+        action: crush_test::attach::series::Series,
+    },
     /// Measure both directions of a reserved private link on a separate port.
     Calibrate(crush_test::attach::Calibrate),
     /// Replay the evidence for one attached run, without contacting either host.
@@ -73,7 +78,7 @@ enum Command {
     },
     /// Print a portable HTTP profile.
     Profile {
-        #[arg(value_parser=["steady","burst","capacity"])]
+        #[arg(value_parser=clap::builder::PossibleValuesParser::new(crush_test::PROFILES.iter().copied()))]
         name: String,
     },
     /// Validate a plan and compute the guest's plan hash.
@@ -131,6 +136,7 @@ async fn main() -> Result<()> {
     }
     let output = match args.command {
         Command::Run(run) => run.run().await?,
+        Command::Series { action } => action.run().await?,
         Command::Calibrate(c) => c.run().await?,
         Command::AuditRun { out } => crush_test::attach::audit(&out)?,
         Command::Verify(v) => v.run()?,

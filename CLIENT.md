@@ -5,8 +5,8 @@ Install from a trusted checkout with Rust 1.100.1 and Cargo.
 ```sh
 cargo +1.100.1 install --locked --path .
 crush-test doctor
-crush-test panels
-crush-test plan quick
+crush-test profile http > plan.json
+crush-test check plan.json
 ```
 
 The client is a single Rust executable. It includes the profiles, planner,
@@ -17,8 +17,12 @@ On Unix the usual path is `~/.cargo/bin/crush-test`.
 
 ## Offline work
 
-- `crush-test profile steady` prints a complete profile. Other choices are
-  `burst` and `capacity`. Save as UTF-8 JSON and run `crush-test check PLAN`.
+- `crush-test profile http` prints a plain HTTP GET profile. Use `mixed` to
+  see per-lane templates, binary bodies and several routes. The original
+  `steady`, `burst` and `capacity` examples retain their hashes. Save as
+  UTF-8 JSON and run `crush-test check PLAN`.
+- `crush-test series example` prints a complete comparison design.
+  `crush-test series plan DESIGN` previews the scheduled windows.
 - `crush-test plan quick --s3` estimates the fixed reference workload.
   Specify multiple panel names in run order. `--cached` estimates reuse of
   a frozen build. `--compare-lambda` includes four worker trials. These
@@ -171,10 +175,9 @@ Put any mock upstream on a separate host or dedicated generator cores.
    `agent_sha256` alongside `ssh` to pin the executable. Require the same
    `zone` for both guests when cloud-init supplies availability zone data.
    Omit both zone fields if unavailable.
-4. Run `crush-test profile steady > plan.json`. Replace the routes with
-   your service's exact paths and request and response bytes. The initial
-   wire contract is persistent plain HTTP/1.1 POST, JSON, Host benchmark,
-   HTTP 200, Content-Length and echoed decimal X-Sequence. Use a dedicated
+4. Run `crush-test profile http > plan.json`. Replace the routes with
+   your service's [HTTP contract](#describe-your-http-contract).
+   Each lane uses a persistent plain HTTP/1.1 connection. Use a dedicated
    private listener on a port of 1024 or higher. No NAT, other clients or
    load balancer may obscure the two endpoints.
 
@@ -206,6 +209,51 @@ values under `plan`, `generator`, and `target`, plus optional calibration
 evidence under `link`. For private inventory that
 must stay out of chat use the local CLI with `--dry-run` instead. Neither
 offline path establishes placement. That happens during the SSH handshake.
+
+### Describe your HTTP contract
+
+`routes` contains one to sixteen entries. Every entry needs a `path` starting
+with a slash, a `request` body and a `response` body. Use `""` for zero bytes.
+A minimal route for an ordinary health endpoint looks like this.
+
+```json
+{
+  "name": "health", "method": "GET", "path": "/health",
+  "host": "service.example", "sequence": "none",
+  "expected_status": 200, "request": "", "response": "ok\n"
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Optional stable label in traces and reports. Use distinct labels for different cases on the same path. |
+| `method` | GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS. Defaults to POST. |
+| `host` | HTTP Host header, optionally with a port. Defaults to `benchmark`. The connection always uses the reserved private IP and port. |
+| `content_type` | Request media type, normally `application/json`. Set `application/octet-stream` for raw bytes. |
+| `expected_status` | Exact final status in 200–599. Defaults to 200. The driver never follows redirects. |
+| `sequence` | `echo` sends X-Sequence and checks the echoed index. This is the original default. `send` only sends it. `none` omits it. |
+
+Text is literal UTF-8. Use `{"base64":"AP+A"}` for arbitrary bytes and
+`{"template":"lane=${lane}&seq=${sequence}&id=${index}"}` for decimal
+substitution. Only template objects expand placeholders. Each body can
+contain up to 64 substitutions and render to at most 1 MiB. The plan must
+fit in 12 MiB of compact JSON and worst-case lane payload buffers in 256 MiB.
+
+The global index starts at zero. The lane is the remainder after dividing
+by the lane count. The sequence is the integer quotient, so a dropped
+arrival still consumes its number. During warmup the sequence is the
+largest unsigned 64-bit integer and the index is that value minus the
+lane number. Warmup sends real requests in each lane's route order, at
+least once per connection even for a zero-duration warmup. Route selection
+cycles through the list, offset by the seed. Repeat identical entries for
+weighting.
+
+Responses require an exact HTTP/1.1 status, unambiguous Content-Length
+and exact body bytes. HEAD, 204 and 304 have no response body. A 204
+must omit Content-Length. For a 205 use length zero. The driver rejects
+compression, chunked encoding, upgrades and closed connections. TLS and
+HTTP/2 are outside this protocol. Use `crush-test csv PLAN TRACE all` for
+individual arrivals and `crush-test diagnose PLAN TRACE` for delay attribution.
 
 ### Measure the service processes
 
@@ -298,6 +346,84 @@ per direction. Any observed allowance exceedance fails the check. Missing
 calibration, budget or complete ENA allowance counters on either guest
 leaves the verdict null unless a known limit already failed. Treat null
 as unknown. Inspect raw counters independently on other network devices.
+
+### Compare deployments
+
+Start offline. Use a private directory outside both guests.
+
+```sh
+mkdir -p .crush-test
+crush-test series example > .crush-test/design.json
+# Edit the workload, arm names, revision labels and executable hashes.
+crush-test series plan .crush-test/design.json --out .crush-test/study
+crush-test series next .crush-test/study
+```
+
+The first arm is the reference. Each arm names a build or configuration,
+including controls such as a single-worker build. Give each a distinct
+`revision` and list the expected executable SHA-256 values in process
+order. Labels identify configuration chosen by the owner. They cannot
+prove runtime flags or worker counts. Keep a separate deployment record.
+Use the same two whole-guest reservations, source address, observer and
+generator binaries, affinity, HTTP port and optional calibration throughout.
+Set both `agent_sha256` values and enable process measurement on the server.
+Use the same link evidence for every arm.
+
+Each `rates` value replaces the base profile's rate for a matched open-loop
+comparison, retaining its burst size. Queued mode lets a lane accumulate
+work. Bounded mode drops an arrival when its lane was busy at the intended
+time. Each `concurrency` value instead creates a capacity window with that
+many persistent lanes and no fixed arrival schedule. Set either list to
+`[]` to run only the other sweep. The series seed controls the order.
+The profile seed controls the route mix. The scheduler shuffles settings
+and rotates arm order within blocks. Use a multiple of the arm count for
+`repeats` to balance positions exactly.
+
+Prepare the deployment shown by `series next` yourself and update the
+measurement PIDs, revision and hashes in `target.json`. Replace the slot
+number with the one shown. Each live invocation sends one window only.
+Omit `--link` throughout if you are collecting exploratory data.
+
+```sh
+crush-test series run .crush-test/study --slot 1 --generator driver.json \
+  --target target.json --link .crush-test/link/link.json --dry-run
+# Sends warmup and measured requests after successful preflight.
+crush-test series run .crush-test/study --slot 1 --generator driver.json \
+  --target target.json --link .crush-test/link/link.json
+crush-test series next .crush-test/study
+```
+
+Keep the private study directory. A failed or repeated slot never silently
+runs again. After a controller interruption, `crush-test series recover
+.crush-test/study --slot 1` can adopt an already complete result without
+contacting the guests. If a window is incomplete, preserve its evidence
+for diagnosis and start a fresh series. After completing the whole order,
+replay every raw trace into a fresh directory.
+
+```sh
+crush-test series report .crush-test/study --out .crush-test/report
+```
+
+Open `index.html` offline. The directory also contains `report.json`,
+`observations.csv` and `comparisons.csv`. It omits payloads, routes' raw
+paths, SSH aliases, addresses, revision labels and reservation IDs. Check
+the arm and route names and hashes before sharing. Retain the original
+run directories to reproduce the report.
+
+The report shows every window. An eligible pair requires both arms to
+pass generator, network, socket and correctness checks, at least one
+second of warmup, less than 1% target steal and no more drained replies
+than lanes. Matched comparisons also require p99 due-to-release lag
+within `max_release_p99_us`. Deadline misses remain visible. Capacity
+comparisons omit matched-latency changes. Independent lanes can finish at
+different rates, favoring fast routes. A capacity window qualifies only
+when each route's share of correct in-window replies is within 10% of
+its planned weight. For a 25% share, that means 22.5% through 27.5%.
+A sustained window requires
+at least ten measured seconds and every one-second completion count
+within 10% of that window's mean. Best observed goodput uses the
+median at the best setting where all repeats qualified and were stable.
+This describes the settings you tested, without extrapolating beyond them.
 
 ### Let an MCP client run one prepared trial
 
