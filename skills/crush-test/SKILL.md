@@ -44,6 +44,8 @@ the target with its revision, PIDs and executable hashes when comparing
 server costs. Without it, only whole-guest counters are available. Confirm
 the observed processes stayed stable. Use `headroom.generator_cpu_ok`,
 dispatch lag and `headroom.network_ok` separately. Null means unknown.
+Check generator headroom over the nominal load window. Full-drain CPU
+usage can look low while the generator is waiting for late responses.
 The network check needs sustained budgets, NIC counters and a matching
 `link.json` from a separately authorized CLI calibration. Never initiate
 calibration as part of an ordinary HTTP trial.

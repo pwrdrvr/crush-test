@@ -1,6 +1,7 @@
 //! Optional, separately authorized bandwidth calibration. Only the calibrate
 //! CLI can request a probe. HTTP trials consume the proof without rerunning it.
 use super::*;
+use crate::measurement::{PROBE_SECONDS, Probe};
 use std::process::Stdio;
 
 #[derive(clap::Args)]
@@ -93,8 +94,14 @@ pub(super) async fn calibrate(
             listening == json!({"stage":"listening","port":port}),
             "probe listener mismatch"
         );
-        proof["started_ms"] = json!(budget.mark(75_000)?);
-        let (g, t) = tokio::try_join!(generator.command("probe", 75), target.command("probe", 75))?;
+        let started = budget.mark(PROBE_SECONDS * 1000)?;
+        let command = json!(Probe::starting(started)?);
+        proof["started_ms"] = json!(started);
+        let (g, t) = tokio::try_join!(
+            generator.request(&command, PROBE_SECONDS),
+            target.request(&command, PROBE_SECONDS)
+        )?;
+        proof["received_ms"] = json!(budget.mark(0)?);
         tokio::try_join!(generator.finish(), target.finish())?;
         proof["samples"] = json!({"generator":g,"target":t});
         proof["finished_ms"] = json!(budget.mark(0)?);
@@ -128,6 +135,9 @@ pub(super) fn verify(pair: &Pair, proof: &Value, at: u64, trial: Option<&Value>)
     let entered = uint(&proof["entered_ms"])?;
     let until = preflight(pair, uint(&h["calibration_port"])?.try_into()?, entered)?;
     let started = uint(&proof["started_ms"])?;
+    let received = uint(&proof["received_ms"])?;
+    let probe = Probe::starting(started)?;
+    probe.remaining_ms(started, until)?;
     let finished = uint(&proof["finished_ms"])?;
     ensure!(
         proof["version"] == 1
@@ -135,10 +145,11 @@ pub(super) fn verify(pair: &Pair, proof: &Value, at: u64, trial: Option<&Value>)
             && h["schema"] == 2
             && h["until_ms"] == until
             && entered <= started
-            && started < finished
+            && started < received
+            && received <= probe.probe_until_ms
+            && received <= finished
             && finished <= at
             && finished < until
-            && until - started > 75_000
             && finished - entered <= (PROBE_TIMEOUT + 2) * 1000,
         "link evidence outside its allocation or measurement window"
     );
@@ -156,7 +167,10 @@ pub(super) fn verify(pair: &Pair, proof: &Value, at: u64, trial: Option<&Value>)
         let nic = allowances(&sample["ena"])?;
         counters_complete &= nic.is_some();
         ensure!(
-            sample["stage"] == "calibrated" && sample["run"] == h["run"] && nic != Some(false),
+            sample["stage"] == "calibrated"
+                && sample["run"] == h["run"]
+                && sample["probe_until_ms"] == probe.probe_until_ms
+                && nic != Some(false),
             "incomplete or throttled calibration"
         );
         for (i, direction) in ["driver", "server"].iter().enumerate() {
@@ -217,9 +231,15 @@ pub(super) fn headroom(pair: &Pair, p: &Plan, r: &Value, out: &Value) -> Result<
     let active_threads =
         p.workers.min(p.lanes) + usize::from(p.mode != crate::plan::Mode::Capacity);
     let cpus = uint(&out["assigned_generator_cpus"])? as usize;
-    let generator =
-        num(&out["generator_cpu_fraction"])? * cpus as f64 / cpus.min(active_threads) as f64;
-    let generator_ok = generator < 0.8 && g_cpu < 0.8 && num(&g["steal_pct"])? < 1.;
+    // The top-level generator_cpu_fraction describes the full interval
+    // through drain. For headroom charge *all* work to the load window:
+    // waiting for a final response cannot make a busy pacer look idle.
+    let cost = &r["drained"];
+    let cpu_us = uint(&cost["user_us"])? as f64 + uint(&cost["sys_us"])? as f64;
+    let generator = cpu_us / (1e6 * p.seconds as f64 * cpus.min(active_threads) as f64);
+    let host_scale = num(&g["seconds"])? / p.seconds as f64;
+    let generator_ok =
+        generator < 0.8 && g_cpu * host_scale < 0.8 && num(&g["steal_pct"])? * host_scale < 1.;
     let bytes = |m: &Value, key: &str| -> Result<f64> {
         Ok(uint(&m[key])? as f64 * 8. / 1e6 / p.seconds as f64)
     };
@@ -228,11 +248,13 @@ pub(super) fn headroom(pair: &Pair, p: &Plan, r: &Value, out: &Value) -> Result<
     // when the observer or the last few replies take longer than expected.
     let forward = bytes(g, "tx_bytes")?.max(bytes(t, "rx_bytes")?);
     let reverse = bytes(g, "rx_bytes")?.max(bytes(t, "tx_bytes")?);
-    let declared = pair
-        .generator
-        .sustained_mbps
-        .zip(pair.target.host.sustained_mbps)
-        .map(|(a, b)| a.min(b) as f64);
+    // Both guests carry the same combined load. The smallest known budget
+    // can rule out headroom even when the other budget is unknown.
+    let budgets = [
+        pair.generator.sustained_mbps,
+        pair.target.host.sustained_mbps,
+    ];
+    let declared = budgets.into_iter().flatten().min().map(|v| v as f64);
     let rates = pair
         .link
         .as_ref()
@@ -255,7 +277,7 @@ pub(super) fn headroom(pair: &Pair, p: &Plan, r: &Value, out: &Value) -> Result<
         && g_nic == Some(true)
         && t_nic == Some(true)
         && rates.as_ref().is_some_and(|r| r.counters_complete)
-        && sustained.is_some()
+        && budgets.iter().all(Option::is_some)
     {
         Some(true)
     } else {
@@ -263,6 +285,8 @@ pub(super) fn headroom(pair: &Pair, p: &Plan, r: &Value, out: &Value) -> Result<
     };
     Ok(json!({
         "generator_cpu_ok":generator_ok,"generator_active_fraction":generator,
+        "generator_host_load_fraction":g_cpu * host_scale,
+        "generator_load_steal_pct":num(&g["steal_pct"])? * host_scale,
         "generator_host_fraction":g_cpu,"target_host_fraction":t_cpu,
         "target_steal_pct":t["steal_pct"],"generator_steal_pct":g["steal_pct"],
         "generator_allowances_ok":g_nic,"target_allowances_ok":t_nic,
@@ -271,6 +295,7 @@ pub(super) fn headroom(pair: &Pair, p: &Plan, r: &Value, out: &Value) -> Result<
         "probe_to_generator_mbps":rates.as_ref().map(|x|x.reverse),
         "probe_counters_complete":rates.as_ref().map(|x|x.counters_complete),
         "sustained_budget_mbps":declared, "sustained_fraction":sustained,
+        "sustained_budgets_complete":budgets.iter().all(Option::is_some),
         "probe_fraction":measured,"network_ok":network
     }))
 }

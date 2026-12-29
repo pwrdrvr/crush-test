@@ -244,7 +244,9 @@ The snapshots bracket the measured interval and include control overhead
 and unrelated work in those processes. Prefer longer stable windows.
 Threads that appear and disappear entirely between samples can escape
 the switch counts. Use steady worker pools with at most 64 processes and
-2,048 threads in total. Omit `measurement` for workloads with thread churn.
+2,048 threads in total. A measured observer can return up to 16 MiB per
+sample to accommodate long CPU affinity lists. Other control replies keep
+the 1 MiB limit. Omit `measurement` for workloads with thread churn.
 Never substitute guest CPU for a missing `server` record.
 
 ### Check generator and network headroom
@@ -255,6 +257,13 @@ the host and the usable driver CPUs, plus less than 1% generator steal.
 Usable CPUs are bounded by the affinity mask and the smaller of the worker
 and lane counts, plus one pacing thread for fixed-rate loads. Inspect dispatch lag
 as well. A busy single lane or pacing thread can hide in an average.
+
+For headroom, `generator_active_fraction`, `generator_host_load_fraction`
+and `generator_load_steal_pct` charge work through drain to the nominal
+load window. These conservative estimates can exceed 100%. A long wait
+for the final reply cannot make the generator look idle. The top-level
+`generator_cpu_fraction` reports actual utilization across the full
+elapsed interval and all CPUs in the driver's affinity mask.
 
 For a network verdict, add `sustained_mbps` beside `ssh` on **each** guest.
 Supply a conservative sustained budget in decimal Mbit/s for both directions
@@ -272,14 +281,18 @@ crush-test run --plan plan.json --generator driver.json --target target.json \
 ```
 
 The probe exchanges a 4 MiB warmup and three validated 128 MiB samples in
-each direction over one private connection. The slowest observation at
+each direction over one private connection. Both endpoints enforce the
+same 75-second transfer deadline, even if the controller disconnects.
+Keep host wall clocks synchronized. A slow link can time out without
+yielding a calibration. The slowest observation at
 either end sets each directional rate. Reuse `link.json` only within the
 same reservations, host descriptors, boots, agent binaries and HTTP port.
 Recalibrate if network conditions change. Ordinary HTTP runs never start
 the probe. A short probe cannot establish sustained throughput by itself.
 
 `network_ok` requires usage below half of each measured rate and half of
-the smaller sustained budget. Usage includes all observed interface bytes
+each guest's sustained budget. A single known budget can rule out headroom.
+A positive verdict requires both. Usage includes all observed interface bytes
 over the nominal window, counting the higher of sender and receiver totals
 per direction. Any observed allowance exceedance fails the check. Missing
 calibration, budget or complete ENA allowance counters on either guest

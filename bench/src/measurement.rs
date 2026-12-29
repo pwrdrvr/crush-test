@@ -1,9 +1,37 @@
-//! Versioned process evidence shared by the Linux observer and offline reader.
+//! Measurement contracts shared by the Linux agents and offline reader.
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 pub const MAX_TASKS: usize = 2048;
+
+pub const PROBE_SECONDS: u64 = 75;
+
+/// Both endpoints receive the same absolute deadline after the listener
+/// is ready. A late command never buys an extra transfer window.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Probe {
+    pub probe_until_ms: u64,
+}
+
+impl Probe {
+    pub fn starting(at: u64) -> Result<Self> {
+        Ok(Self {
+            probe_until_ms: at
+                .checked_add(PROBE_SECONDS * 1000)
+                .ok_or_else(|| anyhow::anyhow!("probe deadline overflow"))?,
+        })
+    }
+
+    pub fn remaining_ms(&self, now: u64, reservation_cutoff: u64) -> Result<u64> {
+        ensure!(
+            now < self.probe_until_ms && self.probe_until_ms < reservation_cutoff,
+            "probe deadline expired or outside reservation"
+        );
+        Ok((self.probe_until_ms - now).min(PROBE_SECONDS * 1000))
+    }
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

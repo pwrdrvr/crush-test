@@ -68,11 +68,25 @@ async fn identify(stream: &mut (impl AsyncRead + AsyncWrite + Unpin), run: &str)
 }
 
 #[cfg(unix)]
+async fn within_probe<T>(
+    deadline: tokio::time::Instant,
+    work: impl Future<Output = Result<T>>,
+) -> Result<T> {
+    let result = tokio::time::timeout_at(deadline, work)
+        .await
+        .context("whole calibration probe timed out")??;
+    ensure!(tokio::time::Instant::now() <= deadline, "late calibration");
+    Ok(result)
+}
+
+#[cfg(unix)]
 pub fn attached(session: &crate::attach::Session, role: Role, port: u16) -> Result<()> {
     use crate::{
-        attach::{barrier, send},
+        attach::{barrier, read, send},
         host::{nic_delta, nic_stats},
+        measurement::Probe,
     };
+    use std::time::{SystemTime, UNIX_EPOCH};
     let hello = &session.hello;
     let target = *hello.target.ip();
     let (own, peer) = match role {
@@ -91,14 +105,31 @@ pub fn attached(session: &crate::attach::Session, role: Role, port: u16) -> Resu
         } else {
             None
         };
-        barrier("probe")?;
-        let initial = nic_stats(&session.device);
-        let rates = calibrate(role, own, peer, port, listener, Some(&hello.run)).await?;
-        let end = nic_stats(&session.device);
-        ensure!(initial.keys().eq(end.keys()), "NIC counters changed");
+        let probe: Probe = read()?;
+        let base = tokio::time::Instant::now();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)?
+            .as_millis()
+            .try_into()?;
+        let remaining = probe.remaining_ms(now, hello.until_ms)?;
+        ensure!(remaining >= 1_000, "insufficient time for calibration");
+        let deadline = base + Duration::from_millis(remaining);
+        // SAFETY: this single-use agent owns its alarm. Round down to
+        // bound synchronous NIC reads and blocked stdio after disconnect.
+        unsafe {
+            libc::alarm((remaining / 1_000) as u32);
+        }
+        let (rates, ena) = within_probe(deadline, async {
+            let initial = nic_stats(&session.device);
+            let rates = calibrate(role, own, peer, port, listener, Some(&hello.run)).await?;
+            let end = nic_stats(&session.device);
+            ensure!(initial.keys().eq(end.keys()), "NIC counters changed");
+            Ok((rates, nic_delta(&initial, &end)))
+        })
+        .await?;
         send(json!({
             "stage":"calibrated","run":hello.run,"mbps":rates,
-            "ena":nic_delta(&initial,&end)
+            "probe_until_ms":probe.probe_until_ms,"ena":ena
         }))
     })
 }
@@ -149,6 +180,54 @@ async fn probe(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn slow_progress_cannot_extend_a_shared_probe_cutoff() -> Result<()> {
+        use crate::measurement::Probe;
+        use tokio::time::{Instant, sleep};
+        let probe = Probe::starting(100_000)?;
+        assert_eq!(probe.probe_until_ms, 175_000);
+        assert!(probe.remaining_ms(175_000, 200_000).is_err());
+        assert!(probe.remaining_ms(100_000, 175_000).is_err());
+        assert_eq!(probe.remaining_ms(95_000, 200_000)?, 75_000);
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()?
+            .block_on(async {
+                // A late command leaves less time on that endpoint.
+                for delay in [0, 8_000, 72_000] {
+                    let remaining = probe.remaining_ms(100_000 + delay, 200_000)?;
+                    let start = Instant::now();
+                    let mut completed = 0;
+                    let (mut writer, mut reader) = tokio::io::duplex(32);
+                    let result = within_probe(start + Duration::from_millis(remaining), async {
+                        for _ in 0..16 {
+                            timeout(IO_TIMEOUT, async {
+                                sleep(Duration::from_secs(8)).await;
+                                writer.write_u8(1).await
+                            })
+                            .await??;
+                            completed += 1;
+                        }
+                        Ok(())
+                    })
+                    .await;
+                    assert!(
+                        result
+                            .unwrap_err()
+                            .to_string()
+                            .contains("whole calibration")
+                    );
+                    assert_eq!(completed, remaining / 8000);
+                    assert!(start.elapsed() <= Duration::from_millis(remaining + 1));
+                    drop(writer);
+                    assert_eq!(reader.read_to_end(&mut vec![]).await? as u64, completed);
+                }
+                Ok(())
+            })
+    }
 
     #[test]
     fn calibration_session_cannot_cross_runs() -> Result<()> {

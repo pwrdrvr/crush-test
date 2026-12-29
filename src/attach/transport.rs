@@ -8,10 +8,17 @@ use tokio::{
     time::timeout,
 };
 
+const CONTROL_LIMIT: u64 = 1 << 20;
+// Sparse CPU lists can take several KiB per task across 2,048 threads.
+// Allow the same bounded size as the agents' input only on a measured
+// observer channel. The reader allocates as bytes arrive.
+const PROCESS_LIMIT: u64 = 16 << 20;
+
 pub(super) struct Channel {
     child: Option<Child>,
     input: Box<dyn AsyncWrite + Send + Unpin>,
     output: BufReader<Box<dyn AsyncRead + Send + Unpin>>,
+    reply_limit: u64,
 }
 
 impl Channel {
@@ -24,7 +31,11 @@ impl Channel {
             child,
             input: Box::new(input),
             output: BufReader::with_capacity(128 * 1024, Box::new(output)),
+            reply_limit: CONTROL_LIMIT,
         }
+    }
+    pub(super) fn expect_process_samples(&mut self) {
+        self.reply_limit = PROCESS_LIMIT;
     }
     pub(super) fn connect(alias: &str, command: &'static str, diagnostics: Stdio) -> Result<Self> {
         // Only fixed commands on previously authenticated SSH aliases. All
@@ -68,7 +79,7 @@ impl Channel {
             self.input.flush().await?;
             let mut response = Vec::new();
             (&mut self.output)
-                .take(1 << 20)
+                .take(self.reply_limit)
                 .read_until(b'\n', &mut response)
                 .await?;
             ensure!(
@@ -122,5 +133,36 @@ impl Channel {
         })
         .await
         .context("endpoint failed to exit")?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn oversized_control_lines_fail_before_eof() {
+        for (measured, limit) in [(false, CONTROL_LIMIT), (true, PROCESS_LIMIT)] {
+            let (client, mut peer) = tokio::io::duplex(64 * 1024);
+            let mut channel = Channel::simulated(client);
+            if measured {
+                channel.expect_process_samples();
+            }
+            let write = async {
+                let mut cmd = [0; 6];
+                peer.read_exact(&mut cmd).await.unwrap();
+                assert_eq!(&cmd, b"begin\n");
+                let block = [b' '; 8192];
+                for _ in 0..limit / block.len() as u64 {
+                    peer.write_all(&block).await.unwrap();
+                }
+                // Keep the peer open. Reaching the bound must be enough.
+            };
+            let (result, ()) = tokio::join!(channel.command("begin", 15), write);
+            assert_eq!(
+                result.unwrap_err().to_string(),
+                "missing or oversized endpoint reply"
+            );
+        }
     }
 }

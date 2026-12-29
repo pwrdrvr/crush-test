@@ -87,6 +87,7 @@ enum Fault {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Change {
     Stable,
+    Sparse(usize),
     WrongBinary,
     OtherListener,
     MissingOwner,
@@ -119,6 +120,24 @@ fn sample(change: Change, stage: u8, sockets: Vec<usize>) -> Value {
         }));
     }
     use Change::*;
+    if let Sparse(count) = change {
+        let mask = (0..256)
+            .step_by(2)
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        for process in &mut processes {
+            for task in process["tasks"].as_array_mut().unwrap() {
+                task["cpus"] = json!(mask);
+            }
+        }
+        let tasks = processes[0]["tasks"].as_array_mut().unwrap();
+        for i in 0..count - 4 {
+            let mut task = tasks[0].clone();
+            task["tid"] = json!(1000 + i);
+            tasks.push(task);
+        }
+    }
     let p = &mut processes[0];
     match (stage, change) {
         (0, WrongBinary) => p["identity"]["sha256"] = json!("d".repeat(64)),
@@ -138,6 +157,31 @@ fn sample(change: Change, stage: u8, sockets: Vec<usize>) -> Value {
         _ => {}
     }
     json!({"version":1,"hz":100,"processes":processes})
+}
+
+#[tokio::test(start_paused = true)]
+async fn measured_channel_accepts_sparse_affinity_at_thread_limit() -> Result<()> {
+    let mut previous = 0;
+    for count in [512, 1024, crate::measurement::MAX_TASKS] {
+        let dir = tempfile::tempdir()?;
+        let (result, g, t) = simulate(
+            &profile(4, 16),
+            dir.path(),
+            Fault::Process(Change::Sparse(count)),
+        )
+        .await;
+        let result = result?;
+        let row = load(dir.path().join("session.json"))?;
+        let size = serde_json::to_vec(&row["target"])?.len() + 1;
+        eprintln!("threads={count} sparse ready bytes={size}");
+        assert!(previous == 0 || size <= previous * 2 + count);
+        previous = size;
+        assert_eq!(result["server"]["threads"], count);
+        assert_eq!(result["server"]["assigned_cpus"], 128);
+        assert_eq!(g.len() + t.len() + 2, 7);
+    }
+    assert!(previous > 1 << 20);
+    Ok(())
 }
 
 fn metrics(p: &Plan) -> Value {
@@ -213,8 +257,8 @@ async fn endpoint(
             assert_eq!(seen.last().unwrap(), "listen");
             send(&mut io, json!({"stage":"listening","port":port})).await?;
         }
-        seen.push(receive(&mut io).await?);
-        assert_eq!(seen.last().unwrap(), "probe");
+        let probe: crate::measurement::Probe = serde_json::from_str(&receive(&mut io).await?)?;
+        seen.push("probe".to_owned());
         tokio::time::advance(Duration::from_millis(10)).await;
         let rates = if generator {
             json!({"driver":[80,90,100],"server":[110,100,105]})
@@ -223,7 +267,7 @@ async fn endpoint(
         };
         return send(
             &mut io,
-            json!({"stage":"calibrated","run":h["run"],"mbps":rates,"ena":nic()}),
+            json!({"stage":"calibrated","run":h["run"],"mbps":rates,"ena":nic(),"probe_until_ms":probe.probe_until_ms}),
         )
         .await;
     }
@@ -685,6 +729,9 @@ async fn probe_barriers_and_headroom_model() -> Result<()> {
         ),
         ("/generator/host/sha256", json!("f".repeat(64))),
         ("/samples/target/run", trial["hello"]["run"].clone()),
+        ("/samples/generator/probe_until_ms", json!(BASE + 75_000)),
+        ("/samples/target/probe_until_ms", json!(BASE + 75_000)),
+        ("/received_ms", json!(BASE + 76_000)),
         ("/samples/generator/mbps/driver", json!([1, 2])),
         ("/samples/target/ena/pps_allowance_exceeded", json!(1)),
     ] {
@@ -737,5 +784,62 @@ async fn probe_barriers_and_headroom_model() -> Result<()> {
     }
     hosts.link.as_mut().unwrap()["samples"]["target"]["mbps"]["server"][1] = json!(6.4);
     assert_eq!(audit(&hosts, &trial)?["network_ok"], false);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn nominal_window_headroom_survives_drain_and_partial_budgets() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let p = profile(4, 16);
+    simulate(&p, dir.path(), Fault::None).await.0?;
+    let mut trial = load(dir.path().join("session.json"))?;
+    let audit = |hosts: &Pair, r: &Value| evidence::audit(dir.path(), hosts, &p, r);
+    for elapsed in [1u64, 3, 6] {
+        let mut run = trial.clone();
+        run["generator"]["host"]["cpu"] = json!([0]);
+        run["drained"]["elapsed_ns"] = json!(elapsed * 1_000_000_000);
+        for key in ["drained_ms", "checkpoint_ms", "finished_ms"] {
+            run[key] = json!(uint(&run["started_ms"])? + elapsed * 1000);
+        }
+        for stage in ["drained", "end"] {
+            run[stage]["metrics"] = counters(elapsed as f64);
+        }
+        for used in [799_999u64, 800_000, 1_000_000] {
+            run["drained"]["user_us"] = json!(used - 100_000);
+            let result = audit(&pair(), &run)?;
+            assert_eq!(
+                result["generator_cpu_fraction"],
+                used as f64 / 1e6 / elapsed as f64
+            );
+            assert_eq!(
+                result["headroom"]["generator_active_fraction"],
+                used as f64 / 1e6
+            );
+            assert_eq!(result["headroom"]["generator_cpu_ok"], used < 800_000);
+        }
+    }
+    for stage in ["drained", "end"] {
+        trial[stage]["metrics"]["ena_measured"] = nic();
+    }
+    // Both directions measure 3.2 Mbit/s. Test each budget as an
+    // independent constraint against twice the combined load.
+    for generator in [None, Some(10u64), Some(20)] {
+        for target in [None, Some(10u64), Some(20)] {
+            let mut hosts = pair();
+            hosts.generator.sustained_mbps = generator;
+            hosts.target.host.sustained_mbps = target;
+            hosts.link = Some(probe(&hosts, 8081, Fault::None).await?);
+            let expected = match (generator, target) {
+                (Some(10), _) | (_, Some(10)) => json!(false),
+                (Some(20), Some(20)) => json!(true),
+                _ => Value::Null,
+            };
+            let result = audit(&hosts, &trial)?;
+            assert_eq!(
+                result["headroom"]["network_ok"], expected,
+                "{generator:?}/{target:?}"
+            );
+        }
+    }
     Ok(())
 }

@@ -431,6 +431,7 @@ async fn execute(
     let mut observer = hello.clone();
     if let Some(spec) = &pair.target.measurement {
         observer["measurement"] = json!(spec);
+        target.expect_process_samples();
     }
     let mut record = json!({"hello":hello,"entered_ms":wall});
     let duration = Duration::from_millis((until - wall).min(840_000));
