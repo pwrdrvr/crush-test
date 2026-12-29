@@ -255,6 +255,14 @@ fn attached_cli_and_mcp_preflight_share_checks_without_a_network_or_path() {
         )
     };
     let valid = call(&target);
+    for unsupported in ["deadline_at", "deadline", "deadlineMs"] {
+        let mut typo = target.clone();
+        typo["host"]["grant"][unsupported] = json!(1);
+        assert!(
+            !check(&typo, "dry").status.success(),
+            "ignored {unsupported}"
+        );
+    }
     target["host"]["ip"] = generator["ip"].clone();
     let replies = exchange(
         cli().current_dir(folder.path()).arg("mcp"),
@@ -309,6 +317,7 @@ fn opt_in_stdio_is_bound_to_one_trial_and_refuses_overrides() {
         .find(|t| t["name"] == "crush_test_run")
         .unwrap();
     assert_eq!(run["annotations"]["readOnlyHint"], false);
+    assert_eq!(run["annotations"]["destructiveHint"], true);
     assert_eq!(replies[2]["result"]["structuredContent"]["claimed"], false);
     assert!(replies[3]["error"].is_object());
     assert_eq!(replies[4]["result"]["isError"], true);
@@ -347,6 +356,7 @@ fn one_shot_mcp_stops_at_refused_ssh_handshake_and_cannot_restart() {
 set -eu
 IFS= read -r hello
 echo "$*" >> invocations
+echo "private diagnostic: $*" >&2
 echo '{}'
 "#,
     )
@@ -363,6 +373,13 @@ echo '{}'
             cli()
                 .env("PATH", root)
                 .current_dir(root)
+                .stderr(
+                    fs::OpenOptions::new()
+                        .append(true)
+                        .create(true)
+                        .open(root.join("mcp.log"))
+                        .unwrap(),
+                )
                 .args(["mcp", "--allow-run", "."]),
             &[
                 run(),
@@ -381,6 +398,11 @@ echo '{}'
         log.contains("-- node-1 crush-driver attach") && log.contains("-- node-2 crush-observer")
     );
     assert_eq!(log.matches("StrictHostKeyChecking=yes").count(), 2);
+    assert!(
+        !fs::read_to_string(root.join("mcp.log"))
+            .unwrap()
+            .contains("node-")
+    );
     assert_eq!(attempt()[1]["result"]["isError"], true);
     assert_eq!(log, fs::read_to_string(root.join("invocations")).unwrap());
     assert!(!root.join("run/result.json").exists());

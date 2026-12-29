@@ -150,16 +150,20 @@ pub(super) fn audit(root: &Path, pair: &Pair, p: &Plan, r: &Value) -> Result<Val
     let driver = &r["drained"];
     let elapsed = uint(&driver["elapsed_ns"])?;
     let seconds = elapsed as f64 / 1e9;
+    // Allow up to 100 ppm relative rate error between independent clocks.
+    // Controller timestamps are quantized to milliseconds. All driver
+    // measurements share a monotonic clock and remain exact.
+    let remote_min_ns = elapsed - elapsed.div_ceil(10_000);
     ensure!(
         driver["stage"] == "drained"
             && r["end"]["stage"] == "end"
             && elapsed >= p.duration()
             && elapsed <= p.duration() + 10_000_000_000
-            && elapsed / 1_000_000 <= drained - start,
+            && remote_min_ns / 1_000_000 <= drained - start,
         "invalid drain interval"
     );
     metrics(&driver["metrics"], seconds)?;
-    metrics(&r["end"]["metrics"], seconds)?;
+    metrics(&r["end"]["metrics"], remote_min_ns as f64 / 1e9)?;
     let usage = uint(&driver["user_us"])? as f64 + uint(&driver["sys_us"])? as f64;
     uint(&driver["voluntary"])?;
     uint(&driver["involuntary"])?;

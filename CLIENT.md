@@ -121,7 +121,10 @@ Put any mock upstream on a separate host or dedicated generator cores.
    on the generator and `crush-observer` on the server. Both read Linux
    procfs, sysfs, `ip -j -4 addr`, cloud-init instance ID (falling back to
    machine ID), boot ID and CPU affinity. Use the host network namespace.
-   Install ethtool for optional allowance counters. Keep the guests' wall
+   For an IPv6 wildcard listener, install iproute2 with `ss` support for
+   per-socket `v6only` reporting. If dual-stack operation cannot be verified,
+   bind the application to its private IPv4 address. Install ethtool for
+   optional allowance counters. Keep the guests' wall
    clocks synchronized for grant expiration. Arrival times use a monotonic
    clock on the generator alone.
 3. Create private JSON descriptors. Replace **all** example values with your
@@ -161,7 +164,9 @@ Put any mock upstream on a separate host or dedicated generator cores.
    ```
 
    Alternatively put the same two-unit grant in both descriptors. The
-   earlier of `deadlineAt` and `expiresAt` applies. Budget warmup, duration
+   earlier of `deadlineAt` and `expiresAt` applies. Copy just the grant
+   fields shown above and `deadlineAt` if present. Unknown fields, including
+   misspelled deadlines, fail validation. Budget warmup, duration
    and more than two minutes for setup and checkpointing. Set the optional
    `agent_sha256` alongside `ssh` to pin the executable. Require the same
    `zone` for both guests when cloud-init supplies availability zone data.
@@ -189,7 +194,10 @@ the controller, then replays it before writing `result.json`. An interrupted
 run may contain diagnostic files. Only a successful `audit-run` confirms a
 complete record. Keep the entire directory private. Its digests detect drift,
 and assume the controller and endpoint agents are trusted. Each run uses a
-fresh directory. Neither guest is terminated on failure. If disconnected
+fresh directory. Cross-host duration checks allow 100 parts per million of
+clock-rate difference plus controller millisecond rounding. All timings
+from the generator's clock and reservation deadlines remain strict.
+Neither guest is terminated on failure. If disconnected
 during measurement, allow for the bounded window and drain to finish before
 releasing either guest.
 
@@ -205,6 +213,8 @@ For an authorized experiment, prepare a private directory with
 the SSH configuration and PATH under the operator's control. Start
 `crush-test mcp --allow-run DIRECTORY` on the controller. This separate
 capability sends real HTTP traffic to the single preconfigured target.
+Warmup and measured requests can change application state. MCP suppresses
+SSH diagnostics to keep host details out of its logs. The CLI displays them.
 Enable it only for clients trusted to start that trial. Startup snapshots
 all three inputs. There are no per-call host, path or command overrides.
 

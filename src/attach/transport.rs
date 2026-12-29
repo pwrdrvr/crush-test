@@ -26,7 +26,7 @@ impl Channel {
             output: BufReader::with_capacity(128 * 1024, Box::new(output)),
         }
     }
-    pub(super) fn connect(alias: &str, command: &'static str) -> Result<Self> {
+    pub(super) fn connect(alias: &str, command: &'static str, diagnostics: Stdio) -> Result<Self> {
         // Only fixed commands on previously authenticated SSH aliases. All
         // experiment input is data on stdin, never a remote shell argument.
         let mut child = Command::new("ssh")
@@ -45,6 +45,7 @@ impl Channel {
             ])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
+            .stderr(diagnostics)
             .kill_on_drop(true)
             .spawn()
             .context("start SSH")?;

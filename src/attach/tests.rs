@@ -83,8 +83,8 @@ enum Fault {
     ExtraOutput,
 }
 
-fn metrics() -> Value {
-    json!({"seconds":1.1,"busy_cores":0.8,"steal_pct":0.0,"rx_mbps":2.0,"tx_mbps":3.2,
+fn metrics(p: &Plan) -> Value {
+    json!({"seconds":p.seconds as f64 + 0.1,"busy_cores":0.8,"steal_pct":0.0,"rx_mbps":2.0,"tx_mbps":3.2,
         "ena_measured":{},"ticks":[20,0,20,400,0,0,0,0]})
 }
 
@@ -160,7 +160,7 @@ async fn endpoint(
         }
         send(
             &mut io,
-            json!({"stage":"end","peers":peers,"metrics":metrics()}),
+            json!({"stage":"end","peers":peers,"metrics":metrics(p)}),
         )
         .await?;
         if f == Fault::ExtraOutput {
@@ -188,17 +188,17 @@ async fn endpoint(
     .await?;
     seen.push(receive(&mut io).await?);
     assert_eq!(seen.last().unwrap(), "start");
-    tokio::time::advance(Duration::from_millis(1001)).await;
+    tokio::time::advance(Duration::from_millis(p.seconds * 1000 + 1)).await;
     send(
         &mut io,
-        json!({"stage":"drained","elapsed_ns":1_000_000_000u64,"user_us":400000,"sys_us":100000,
-        "voluntary":100,"involuntary":5,"metrics":metrics()}),
+        json!({"stage":"drained","elapsed_ns":p.duration(),"user_us":400000,"sys_us":100000,
+        "voluntary":100,"involuntary":5,"metrics":metrics(p)}),
     )
     .await?;
     seen.push(receive(&mut io).await?);
     assert_eq!(seen.last().unwrap(), "close");
     let mut data = vec![vec![]; p.lanes];
-    for i in 0..p.rate {
+    for i in 0..p.rate * p.seconds {
         let due = (1_000_000_000u64 * i) / p.rate;
         data[i as usize % p.lanes].push(Event {
             due,
@@ -214,6 +214,37 @@ async fn endpoint(
     }
     io.get_mut().write_all(&buf).await?;
     Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn independent_clocks_can_drift_but_same_clock_checks_are_exact() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let p = Plan {
+        seconds: 120,
+        ..profile(2, 4)
+    };
+    simulate(&p, root, Fault::None).await.0.unwrap();
+    let mut record = load(root.join("session.json")).unwrap();
+    record["drained"]["elapsed_ns"] = json!(120_000_500_000u64);
+    let check = |r: &Value| evidence::audit(root, &pair(), &p, r);
+    record["end"]["metrics"]["seconds"] = json!(119.998);
+    check(&record).unwrap();
+    record["drained_ms"] = json!(uint(&record["started_ms"]).unwrap() + 119_995);
+    check(&record).unwrap();
+    for (pointer, value) in [
+        ("/end/metrics/seconds", json!(119.9)),
+        ("/drained/metrics/seconds", json!(120.0004)),
+        ("/drained/elapsed_ns", json!(119_999_999_999u64)),
+        (
+            "/drained_ms",
+            json!(uint(&record["started_ms"]).unwrap() + 119_900),
+        ),
+    ] {
+        let mut invalid = record.clone();
+        *invalid.pointer_mut(pointer).unwrap() = value;
+        assert!(check(&invalid).is_err(), "accepted {pointer}");
+    }
 }
 
 async fn simulate(plan: &Plan, root: &Path, f: Fault) -> (Result<Value>, Vec<String>, Vec<String>) {

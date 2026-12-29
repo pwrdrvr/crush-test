@@ -38,7 +38,7 @@ pub struct Run {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Grant {
     resource_id: String,
     allocation_id: String,
@@ -220,7 +220,7 @@ impl Run {
             return trial.preview();
         }
         let root = self.out.context("missing output directory")?;
-        trial.run(&root).await
+        trial.run(&root, std::process::Stdio::inherit).await
     }
 }
 
@@ -242,14 +242,18 @@ impl Trial {
     fn preview(&self) -> Result<Value> {
         preview(&self.pair, &self.plan, clock()?)
     }
-    async fn run(&self, root: &Path) -> Result<Value> {
+    async fn run(&self, root: &Path, diagnostics: fn() -> std::process::Stdio) -> Result<Value> {
         self.preview()?;
         fresh(root)?;
         let _lock = claim(root)?;
         save(root.join("plan.json"), &json!(self.plan))?;
         save(root.join("pair.json"), &json!(self.pair))?;
-        let generator = Channel::connect(&self.pair.generator.ssh, "crush-driver attach")?;
-        let target = Channel::connect(&self.pair.target.host.ssh, "crush-observer")?;
+        let generator = Channel::connect(
+            &self.pair.generator.ssh,
+            "crush-driver attach",
+            diagnostics(),
+        )?;
+        let target = Channel::connect(&self.pair.target.host.ssh, "crush-observer", diagnostics())?;
         execute(root, &self.plan, &self.pair, generator, target, clock).await?;
         let result = evidence::audit(
             root,
@@ -310,7 +314,7 @@ impl Preset {
             "trial already claimed"
         );
         self.trial
-            .run(&self.out)
+            .run(&self.out, std::process::Stdio::null)
             .await
             .map(Self::summary)
             .context("attached run failed, inspect the private run directory")

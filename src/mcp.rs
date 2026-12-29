@@ -137,7 +137,7 @@ impl Server {
             ));
             tools.push(tool("crush_test_run","Send HTTP traffic once to the operator-bound target. Requires explicit authorization. Use the digest from crush_test_ready.",
                 json!({"plan_hash":{"type":"string","pattern":"^[a-f0-9]{64}$"}}),&["plan_hash"],true)
-                .with_annotations(ToolAnnotations::new().read_only(false).destructive(false).idempotent(false).open_world(true)));
+                .with_annotations(ToolAnnotations::new().read_only(false).destructive(true).idempotent(false).open_world(true)));
             tools.push(tool(
                 "crush_test_audit_run",
                 "Replay the bound trial offline and return aggregate counts and latencies.",

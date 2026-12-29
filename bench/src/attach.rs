@@ -126,7 +126,7 @@ impl Session {
         } else {
             let sockets = crate::attach::sockets(hello.target)?;
             ensure!(
-                sockets.listening && sockets.peers.is_empty(),
+                sockets.ipv4_ready(hello.target.port())? && sockets.peers.is_empty(),
                 "target must be listening and idle"
             );
         }
@@ -143,6 +143,7 @@ impl Session {
 #[derive(Default)]
 pub struct Sockets {
     pub listening: bool,
+    wildcard_v6: std::collections::BTreeSet<u64>,
     pub peers: std::collections::BTreeMap<SocketAddrV4, u64>,
 }
 
@@ -166,6 +167,41 @@ fn address(s: &str) -> Result<(std::net::IpAddr, u16)> {
 }
 
 impl Sockets {
+    // procfs does not report IPV6_V6ONLY. Query the per-socket value once
+    // during attachment, never in the measurement path. Require a matching
+    // listener inode so another socket cannot supply the evidence.
+    fn ipv4_ready(&self, port: u16) -> Result<bool> {
+        if self.listening || self.wildcard_v6.is_empty() {
+            return Ok(self.listening);
+        }
+        let output = std::process::Command::new("ss")
+            .args([
+                "-H",
+                "-6",
+                "-n",
+                "-t",
+                "-l",
+                "-e",
+                "sport",
+                "=",
+                &format!(":{port}"),
+            ])
+            .output()
+            .context("ss required to check IPv6 wildcard listener")?;
+        ensure!(output.status.success(), "ss listener query failed");
+        Ok(self.dual_stack(&String::from_utf8(output.stdout)?))
+    }
+
+    fn dual_stack(&self, details: &str) -> bool {
+        details.lines().any(|row| {
+            let mut fields = row.split_ascii_whitespace();
+            fields.clone().any(|field| field == "v6only:0")
+                && fields
+                    .find_map(|field| field.strip_prefix("ino:")?.parse::<u64>().ok())
+                    .is_some_and(|inode| self.wildcard_v6.contains(&inode))
+        })
+    }
+
     fn add(&mut self, rows: &str, target: SocketAddrV4) -> Result<()> {
         for line in rows.lines().skip(1) {
             let mut fields = line.split_ascii_whitespace();
@@ -175,6 +211,11 @@ impl Sockets {
             }
             let remote = fields.next().context("missing TCP peer")?;
             match fields.next().context("missing TCP state")? {
+                "0A" if ip.is_ipv6() && ip.is_unspecified() => {
+                    let inode = fields.nth(5).context("missing listener inode")?.parse()?;
+                    ensure!(inode > 0, "invalid listener inode");
+                    self.wildcard_v6.insert(inode);
+                }
                 "0A" if ip.is_unspecified() || ip == *target.ip() => self.listening = true,
                 "01" => {
                     let (peer, port) = address(remote)?;
@@ -213,6 +254,22 @@ pub fn sockets(target: SocketAddrV4) -> Result<Sockets> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn wildcard_v6_alone_does_not_prove_ipv4_readiness() -> Result<()> {
+        let mut sockets = Sockets::default();
+        sockets.add("sl local remote st\n0: 00000000000000000000000000000000:1F90 00000000000000000000000000000000:0000 0A 0:0 0:0 0 1000 0 2345", "10.0.0.2:8080".parse()?)?;
+        assert!(!sockets.listening);
+        for (details, expected) in [
+            ("ino:2345 v6only:1", false),
+            ("ino:2345", false),
+            ("ino:2345 v6only:1\nino:23450 v6only:0", false),
+            ("ino:2345 v6only:0", true),
+            ("ino:2345 v6only:01", false),
+        ] {
+            assert_eq!(sockets.dual_stack(details), expected, "{details}");
+        }
+        Ok(())
+    }
     #[test]
     #[cfg(target_os = "linux")]
     fn concurrent_attachments_are_exclusive_until_session_drop() -> Result<()> {
