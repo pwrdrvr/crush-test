@@ -16,7 +16,7 @@ use tokio::{
     process::Command,
     time::{Instant, sleep, timeout},
 };
-use zip::{CompressionMethod, ZipArchive, ZipWriter, write::FileOptions};
+use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 const TEMPLATE: &str = include_str!("../bench/cloud/elastic.yaml");
 const RUNTIME: &str = "provided.al2023";
@@ -126,7 +126,7 @@ fn check_native(data: &[u8]) -> Result<()> {
 
 fn zip_files(entries: &[(&str, &[u8])], mode: u32, method: CompressionMethod) -> Result<Vec<u8>> {
     let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
-    let options = FileOptions::default()
+    let options = SimpleFileOptions::default()
         .unix_permissions(mode)
         .compression_method(method)
         .last_modified_time(zip::DateTime::default());
@@ -980,7 +980,7 @@ mod tests {
                 );
             }
         }
-        for (name, mode) in [("../bootstrap", 0o755), (DRIVER, 0o755), (BOOTSTRAP, 0o644)] {
+        for (name, mode) in [("../bootstrap", 0o755), (BOOTSTRAP, 0o644)] {
             assert!(
                 Archive::inspect(zip_files(
                     &[(DRIVER, &elf(1)), (name, &elf(2))],
@@ -990,6 +990,24 @@ mod tests {
                 .is_err()
             );
         }
+        // ZipWriter rejects duplicate names. Rename the second entry in both
+        // the local header and central directory to exercise the reader too.
+        let alias = DRIVER.to_ascii_uppercase();
+        let mut duplicate = zip_files(
+            &[(DRIVER, &elf(1)), (&alias, &elf(2))],
+            0o755,
+            CompressionMethod::Stored,
+        )?;
+        let mut renamed = 0;
+        for i in 0..=duplicate.len() - alias.len() {
+            let name = &mut duplicate[i..i + alias.len()];
+            if name == alias.as_bytes() {
+                name.copy_from_slice(DRIVER.as_bytes());
+                renamed += 1;
+            }
+        }
+        assert_eq!(renamed, 2);
+        assert!(Archive::inspect(duplicate).is_err());
         assert!(Archive::inspect(placeholder()?).is_err());
         Ok(())
     }

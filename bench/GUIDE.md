@@ -36,8 +36,7 @@ configuration check. Verify live placement separately.
 Use an AWS CLI v2 profile authorized for the intended account. No account
 configuration belongs in this repository. Private deployments run from the
 operator's CLI or a separate private infrastructure repository. Public CI
-only builds and tests this driver. The optional legacy CDK smoke test has
-its own manual workflow for a designated public test account.
+checks the Rust client and driver and verifies the published results.
 
 Create `~/.config/crush-test/study.toml` outside version control, owned by
 you with mode 0600. Use `crush-test --config study ...` or pass an explicit

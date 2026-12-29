@@ -1,6 +1,6 @@
 use super::*;
 use std::io::{Read, Write};
-use zip::{ZipArchive, ZipWriter, write::FileOptions};
+use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 pub(super) const NAMES: &[&str] = &[
     "README.md",
@@ -94,7 +94,7 @@ pub(super) fn package(files: &Files, target: &Path) -> Result<usize> {
     );
     let mut temp = tempfile::NamedTempFile::new_in(target.parent().unwrap_or(Path::new(".")))?;
     let mut archive = ZipWriter::new(temp.as_file_mut());
-    let options = FileOptions::default()
+    let options = SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
         .unix_permissions(0o644);
     let mut checksums = String::new();
@@ -119,18 +119,18 @@ pub(super) fn package(files: &Files, target: &Path) -> Result<usize> {
     archive.start_file("SHA256SUMS", options)?;
     archive.write_all(checksums.as_bytes())?;
     archive.finish()?;
-    drop(archive);
     let mut zip = ZipArchive::new(temp.reopen()?)?;
     ensure!(zip.len() == count + 1, "incomplete archive");
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i)?;
         let mut content = String::new();
         entry.read_to_string(&mut content)?;
-        if entry.name() == "SHA256SUMS" {
+        let name = entry.name()?;
+        if name == "SHA256SUMS" {
             ensure!(content == checksums, "corrupt archive index");
         } else {
             ensure!(
-                checksums.contains(&format!("{}  {}\n", hash(&content), entry.name())),
+                checksums.contains(&format!("{}  {name}\n", hash(&content))),
                 "corrupt archive entry"
             );
         }
