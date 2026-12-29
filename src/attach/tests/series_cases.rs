@@ -102,6 +102,10 @@ async fn interrupted_paired_windows_replay_to_an_anonymous_report() -> Result<()
         .run()
         .await?;
         assert_eq!(next["window"], *w);
+        assert_eq!(
+            next["minimum_reservation_ms"],
+            (9 - slot) * 12_000 + 120_001
+        );
         assert_eq!(next["already_started"], false);
         let mut p: Plan = serde_json::from_value(input["profile"].clone())?;
         if let Some(n) = w["point"]["concurrency"].as_u64() {
@@ -157,6 +161,52 @@ async fn interrupted_paired_windows_replay_to_an_anonymous_report() -> Result<()
             .run()
         };
         if slot == 2 {
+            // A slow setup can leave enough time for this trial alone.
+            for phase in ["arming_ms", "started_ms"] {
+                let mut delayed = record.clone();
+                for key in [
+                    phase,
+                    "started_ms",
+                    "drained_ms",
+                    "checkpoint_ms",
+                    "finished_ms",
+                ] {
+                    delayed[key] = json!(uint(&record[key])? + 90_000);
+                }
+                publish(&delayed)?;
+                assert!(
+                    adopt()
+                        .await
+                        .unwrap_err()
+                        .to_string()
+                        .contains("reservation")
+                );
+                assert_eq!(load(state.join("cursor.json"))?, cursor);
+            }
+            // Each isolated run is legitimate, but neither a smaller set
+            // nor a different four-CPU set belongs in this series.
+            for masks in [["0", "0"], ["4-6", "6-7"], ["0-3", "0-3"]] {
+                let mut changed = record.clone();
+                for stage in ["target", "begin", "end"] {
+                    for (i, mask) in masks.iter().enumerate() {
+                        for task in changed[stage]["sample"]["processes"][i]["tasks"]
+                            .as_array_mut()
+                            .unwrap()
+                        {
+                            task["cpus"] = json!(mask);
+                        }
+                    }
+                }
+                publish(&changed)?;
+                assert!(
+                    adopt()
+                        .await
+                        .unwrap_err()
+                        .to_string()
+                        .contains("CPU allocation")
+                );
+                assert_eq!(load(state.join("cursor.json"))?, cursor);
+            }
             let mut changed = record.clone();
             changed["generator"]["host"]["cpu"] = json!([0, 1]);
             // The changed affinity already conflicts with the same-pair
@@ -168,6 +218,18 @@ async fn interrupted_paired_windows_replay_to_an_anonymous_report() -> Result<()
             publish(&overlap)?;
             assert!(adopt().await.is_err());
             assert_eq!(load(state.join("cursor.json"))?, cursor);
+        }
+        if slot == 3 {
+            // Different textual representations of a contiguous range
+            // have exactly the same effective CPU affinity.
+            for stage in ["begin", "end"] {
+                for task in record[stage]["sample"]["processes"][0]["tasks"]
+                    .as_array_mut()
+                    .unwrap()
+                {
+                    task["cpus"] = json!("0,1-2");
+                }
+            }
         }
         publish(&record)?;
         assert!(

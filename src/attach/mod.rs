@@ -22,6 +22,9 @@ use std::{
 use tokio::time::{Instant, timeout};
 use transport::Channel;
 
+const CLEANUP_MS: u64 = 30_000;
+const ATTACH_MS: u64 = 90_000;
+
 #[derive(clap::Args)]
 pub struct Run {
     /// Validated portable driver profile.
@@ -174,16 +177,19 @@ impl Pair {
         );
         // Budget for attaching and collecting the trace. The endpoints stop
         // independently of the controller before either owner loses the guest.
-        Ok(ga.expires().min(gb.expires()).saturating_sub(30_000))
+        Ok(ga.expires().min(gb.expires()).saturating_sub(CLEANUP_MS))
     }
     fn validate(&self, plan: &Plan, at: u64) -> Result<u64> {
         plan.validate()?;
+        self.reservation(plan, at)
+    }
+    fn reservation(&self, plan: &Plan, at: u64) -> Result<u64> {
         let until = self.limit(at)?;
         if let Some(proof) = &self.link {
             link::verify(self, proof, at, None)?;
         }
         ensure!(
-            until.saturating_sub(at) > plan.warmup_ms + plan.seconds * 1000 + 90_000,
+            until.saturating_sub(at) > plan.warmup_ms + plan.seconds * 1000 + ATTACH_MS,
             "insufficient reservation window"
         );
         Ok(until)
@@ -287,13 +293,14 @@ impl Trial {
         preview(&self.pair, &self.plan, clock()?)
     }
     async fn run(&self, root: &Path, diagnostics: fn() -> std::process::Stdio) -> Result<Value> {
-        self.run_pinned(root, diagnostics, None).await
+        self.run_pinned(root, diagnostics, series::Guard::default())
+            .await
     }
     async fn run_pinned(
         &self,
         root: &Path,
         diagnostics: fn() -> std::process::Stdio,
-        expected_hosts: Option<&str>,
+        guard: series::Guard<'_>,
     ) -> Result<Value> {
         self.preview()?;
         fresh(root)?;
@@ -307,13 +314,7 @@ impl Trial {
         )?;
         let target = Channel::connect(&self.pair.target.host.ssh, "crush-observer", diagnostics())?;
         execute(
-            root,
-            &self.plan,
-            &self.pair,
-            generator,
-            target,
-            clock,
-            expected_hosts,
+            root, &self.plan, &self.pair, generator, target, clock, guard,
         )
         .await?;
         let result = evidence::audit(
@@ -346,9 +347,16 @@ impl Preset {
             &dir.join("target.json"),
             link.try_exists()?.then_some(link.as_path()),
         )?;
-        trial.plan.validate()?;
         let out = dir.join("run");
-        let claimed = std::sync::atomic::AtomicBool::new(out.try_exists()?);
+        let existing = out.try_exists()?;
+        if existing {
+            // A previously claimed preset can only be audited. Keep
+            // historical plans readable without enabling a new trial.
+            trial.plan.validate_replay()?;
+        } else {
+            trial.plan.validate()?;
+        }
+        let claimed = std::sync::atomic::AtomicBool::new(existing);
         Ok(Self {
             trial,
             out,
@@ -433,11 +441,12 @@ async fn execute(
     mut generator: Channel,
     mut target: Channel,
     now: impl Fn() -> Result<u64>,
-    expected_hosts: Option<&str>,
+    guard: series::Guard<'_>,
 ) -> Result<()> {
     let start = Instant::now();
     let wall = now()?;
     let until = pair.validate(plan, wall)?;
+    guard.reserve(plan, until, wall)?;
     let mut budget = Budget {
         now,
         wall,
@@ -472,17 +481,12 @@ async fn execute(
         record["target"] = t;
         record["generator"] = g;
         evidence::identities(pair, &record)?;
-        if let Some(expected) = expected_hosts {
-            ensure!(
-                series::host_hash(&record) == expected,
-                "changed series guest or agent identity"
-            );
-        }
+        guard.hosts(&record)?;
         if let Some(link) = &pair.link {
             link::verify(pair, link, wall, Some(&record))?;
         }
         process::ready(pair, &record)?;
-        record["arming_ms"] = json!(budget.mark(plan.warmup_ms + plan.seconds * 1000 + 60_000)?);
+        record["arming_ms"] = json!(budget.mark(guard.before_warm(plan))?);
         save(root.join("session.json"), &record)?;
         record["warm"] = generator
             .request(&json!(plan), 75)
@@ -495,7 +499,8 @@ async fn execute(
             .context("observe warmed connections")?;
         evidence::peers(pair, &record)?;
         process::begin(pair, &record)?;
-        record["started_ms"] = json!(budget.mark(plan.seconds * 1000 + 45_000)?);
+        guard.affinity(&record)?;
+        record["started_ms"] = json!(budget.mark(guard.before_start(plan))?);
         record["drained"] = generator
             .command("start", plan.seconds + 25)
             .await

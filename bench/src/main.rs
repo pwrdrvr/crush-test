@@ -189,7 +189,7 @@ async fn measure(
         senders.push(tx);
         tasks.push(tokio::spawn(run_lane(lane, i, plan.clone(), rx, ready)));
     }
-    emit(json!({"stage":"warm","ports":ports,"warm_calls":warm,"plan_hash":hex(&plan.hash())}))?;
+    emit(json!({"stage":"warm","ports":ports,"warm_calls":warm,"plan_hash":plan.hash_hex()}))?;
     wait("start")?;
     let counters = session
         .map(|s| Window::start(&s.device))
@@ -247,14 +247,6 @@ async fn measure(
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    bytes.iter().fold(String::new(), |mut s, x| {
-        write!(&mut s, "{x:02x}").unwrap();
-        s
-    })
-}
-
 fn main() -> io::Result<()> {
     let args: Vec<_> = env::args().collect();
     if args.len() == 2 && args[1] == "attach" {
@@ -282,9 +274,11 @@ fn main() -> io::Result<()> {
         "usage: crush-driver check PLAN | replay|diagnose PLAN TRACE | csv PLAN TRACE [FILTER] | measure PLAN TRACE SOURCE_IP TARGET:PORT",
     )?;
     let p: Plan = serde_json::from_slice(&fs::read(&args[2])?)?;
-    p.validate()?;
+    if matches!(args[1].as_str(), "check" | "measure") {
+        p.validate()?;
+    }
     match (args[1].as_str(), args.len()) {
-        ("check", 3) => emit(json!({"sha256":hex(&p.hash()),"scheduled":p.rate*p.seconds})),
+        ("check", 3) => emit(json!({"sha256":p.hash_hex(),"scheduled":p.rate*p.seconds})),
         ("csv", 4 | 5) => arrivals::export(
             &p,
             &trace::read(Path::new(&args[3]), &p)?,
@@ -299,7 +293,7 @@ fn main() -> io::Result<()> {
             let data = trace::read(Path::new(&args[3]), &p)?;
             let summary = trace::summarize(&p, &data)?;
             emit(
-                json!({"plan_hash":hex(&p.hash()),"summary":summary,"tail":diagnose::tails(&p,&data)?}),
+                json!({"plan_hash":p.hash_hex(),"summary":summary,"tail":diagnose::tails(&p,&data)?}),
             )
         }
         ("measure", 6) => Builder::new_multi_thread()

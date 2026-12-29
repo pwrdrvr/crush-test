@@ -36,8 +36,7 @@ pub fn profile(name: &str) -> Result<&'static str> {
 
 pub fn check(p: &plan::Plan) -> Result<Value> {
     p.validate()?;
-    let digest = p.hash().map(|n| format!("{n:02x}")).concat();
-    Ok(json!({"sha256":digest,"scheduled":p.rate*p.seconds}))
+    Ok(json!({"sha256":p.hash_hex(),"scheduled":p.rate*p.seconds}))
 }
 
 #[derive(Deserialize)]

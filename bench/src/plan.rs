@@ -79,11 +79,32 @@ fn authority(s: &str) -> bool {
                     .all(|b| b.is_ascii_alphanumeric() || b == b'-')
         })
         && port.is_none_or(|s| {
-            s.bytes().all(|b| b.is_ascii_digit()) && s.parse::<u16>().is_ok_and(|v| v > 0)
+            (1..=5).contains(&s.len())
+                && s.bytes().all(|b| b.is_ascii_digit())
+                && s.parse::<u16>().is_ok_and(|v| v > 0)
         })
 }
 
 impl Fixture {
+    // Before configurable HTTP profiles, distinct text fixtures on the
+    // same path were aggregated under that path. Keep this exception
+    // confined to the exact historical wire contract during replay.
+    fn legacy(&self) -> bool {
+        self.name.is_none()
+            && self.method.is_none()
+            && self.host.is_none()
+            && self.content_type.is_none()
+            && self.expected_status.is_none()
+            && self.sequence == Sequence::Echo
+            && self.path.len() <= 128
+            && self
+                .path
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"/-_.".contains(&b))
+            && matches!(&self.request, Body::Text(s) if s.len() <= 65_536)
+            && matches!(&self.response, Body::Text(s) if s.len() <= 65_536)
+    }
+
     pub fn key(&self) -> &str {
         self.name.as_deref().unwrap_or(&self.path)
     }
@@ -179,6 +200,18 @@ pub struct Plan {
 
 impl Plan {
     pub fn validate(&self) -> io::Result<()> {
+        self.validate_inner(false)
+    }
+
+    pub fn validate_replay(&self) -> io::Result<()> {
+        self.validate_inner(self.legacy_routes())
+    }
+
+    pub(crate) fn legacy_routes(&self) -> bool {
+        self.routes.iter().all(Fixture::legacy)
+    }
+
+    fn validate_inner(&self, legacy: bool) -> io::Result<()> {
         check(
             (1..=512).contains(&self.lanes) && (1..=64).contains(&self.workers),
             "lane or worker limit",
@@ -199,7 +232,7 @@ impl Plan {
         for r in &self.routes {
             r.validate()?;
             if let Some(old) = keys.insert(r.key(), r) {
-                check(old == r, "ambiguous route, use distinct names")?;
+                check(legacy || old == r, "ambiguous route, use distinct names")?;
             }
         }
         let request = self.routes.iter().map(|r| r.request.bound()).max().unwrap();
@@ -215,7 +248,7 @@ impl Plan {
             "lane payload memory limit",
         )?;
         check(
-            serde_json::to_vec(self)?.len() <= 12 << 20,
+            legacy || serde_json::to_vec(self)?.len() <= 12 << 20,
             "profile exceeds wire limit",
         )?;
         check((1..=512).contains(&self.burst), "invalid burst")?;
@@ -246,6 +279,10 @@ impl Plan {
 
     pub fn hash(&self) -> [u8; 32] {
         Sha256::digest(serde_json::to_vec(self).expect("serializable plan")).into()
+    }
+
+    pub fn hash_hex(&self) -> String {
+        format!("{:x}", sha2::digest::Output::<Sha256>::from(self.hash()))
     }
 
     /// Each consecutive group is due together. Integer arithmetic prevents cumulative drift.
@@ -301,6 +338,22 @@ mod tests {
                 ..Fixture::default()
             }],
         }
+    }
+
+    #[test]
+    fn host_port_is_bounded_before_numeric_parsing() {
+        for port in ["1", "00080", "65535"] {
+            assert!(authority(&format!("app.example:{port}")));
+        }
+        for port in ["", "00000", "65536", "+80", "000080"] {
+            assert!(!authority(&format!("app.example:{port}")));
+        }
+        let mut p = example();
+        p.lanes = 512;
+        p.rate = 512;
+        p.routes[0].host = Some(format!("app.example:{}1", "0".repeat(1 << 20)));
+        assert!(p.validate().is_err());
+        assert!(p.validate_replay().is_err());
     }
 
     #[test]

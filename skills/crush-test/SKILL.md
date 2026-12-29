@@ -25,6 +25,9 @@ requested experiment and authorization, then pass `profile.sha256` as
    `crush-test series example` adapted to the requested arms and settings.
    Use identical clients and a separate reservation for each guest. The
    application owner prepares the deployment for each numbered slot.
+   Keep the same service CPU masks across all arms. Budget more than the
+   remaining `minimum_reservation_ms` shown by `series next` on both guests
+   to allow for deployment and checkpoint time.
    See the client guide for `series next`, `series run` and `series report`.
    Report exclusions and distinguish matched latency from best observed
    stable goodput. The MCP series planner is offline.

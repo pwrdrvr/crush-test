@@ -119,9 +119,7 @@ enum Command {
 }
 
 fn read(path: PathBuf) -> Result<Plan> {
-    let p: Plan = serde_json::from_slice(&fs::read(path)?)?;
-    p.validate()?;
-    Ok(p)
+    Ok(serde_json::from_slice(&fs::read(path)?)?)
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -173,7 +171,7 @@ async fn main() -> Result<()> {
         Command::Diagnose { plan, trace } => {
             let p = read(plan)?;
             let data = trace::read(&trace, &p)?;
-            json!({"plan_hash":check(&p)?["sha256"],"summary":trace::summarize(&p,&data)?,"tail":diagnose::tails(&p,&data)?})
+            json!({"plan_hash":p.hash_hex(),"summary":trace::summarize(&p,&data)?,"tail":diagnose::tails(&p,&data)?})
         }
         Command::Csv {
             plan,

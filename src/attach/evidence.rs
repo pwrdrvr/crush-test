@@ -83,7 +83,7 @@ pub(super) fn warm(p: &Plan, r: &Value) -> Result<()> {
     let calls = list(&w["warm_calls"])?;
     ensure!(
         w["stage"] == "warm"
-            && w["plan_hash"] == check(p)?["sha256"]
+            && w["plan_hash"] == p.hash_hex()
             && ports.len() == p.lanes
             && ports.iter().all(|n| (1..=65535).contains(n))
             && calls.len() == p.lanes
@@ -135,7 +135,8 @@ fn metrics(m: &Value, seconds: f64) -> Result<()> {
 
 pub(super) fn audit(root: &Path, pair: &Pair, p: &Plan, r: &Value) -> Result<Value> {
     let entered = uint(&r["entered_ms"])?;
-    let until = pair.validate(p, entered)?;
+    p.validate_replay()?;
+    let until = pair.reservation(p, entered)?;
     let arm = uint(&r["arming_ms"])?;
     let start = uint(&r["started_ms"])?;
     let drained = uint(&r["drained_ms"])?;

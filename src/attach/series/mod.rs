@@ -58,6 +58,7 @@ struct Cursor {
     completed: usize,
     pair: Option<String>,
     hosts: Option<String>,
+    affinity: Option<String>,
     finished_ms: u64,
     chain: String,
 }
@@ -66,11 +67,71 @@ fn binding(p: &Pair) -> String {
     digest(&json!([p.generator, p.target.host, p.target.port, p.link]))
 }
 
-pub(super) fn host_hash(record: &Value) -> String {
+fn host_hash(record: &Value) -> String {
     digest(&json!([
         record["generator"]["host"],
         record["target"]["host"]
     ]))
+}
+
+#[derive(Default)]
+pub(super) struct Guard<'a> {
+    hosts: Option<&'a str>,
+    affinity: Option<&'a str>,
+    future_ms: u64,
+}
+
+impl Guard<'_> {
+    fn minimum_ms(&self, plan: &Plan) -> u64 {
+        // The final slot still needs the normal attachment and cleanup
+        // margin. Earlier slots each consume at least warmup + measurement.
+        self.future_ms + plan.warmup_ms + plan.seconds * 1000 + ATTACH_MS + CLEANUP_MS + 1
+    }
+
+    pub(super) fn reserve(&self, plan: &Plan, until: u64, at: u64) -> Result<()> {
+        ensure!(
+            until.saturating_sub(at) >= self.minimum_ms(plan) - CLEANUP_MS,
+            "reservation cannot cover the remaining series windows"
+        );
+        Ok(())
+    }
+
+    // Earlier setup cannot spend the final slot's attachment margin.
+    fn margin(&self, single: u64) -> u64 {
+        if self.future_ms == 0 {
+            single
+        } else {
+            self.future_ms + ATTACH_MS
+        }
+    }
+
+    pub(super) fn before_warm(&self, plan: &Plan) -> u64 {
+        plan.warmup_ms + plan.seconds * 1000 + self.margin(60_000)
+    }
+
+    pub(super) fn before_start(&self, plan: &Plan) -> u64 {
+        plan.seconds * 1000 + self.margin(45_000)
+    }
+
+    pub(super) fn hosts(&self, record: &Value) -> Result<()> {
+        if let Some(expected) = self.hosts {
+            ensure!(
+                host_hash(record) == expected,
+                "changed series guest or agent identity"
+            );
+        }
+        Ok(())
+    }
+
+    pub(super) fn affinity(&self, record: &Value) -> Result<()> {
+        if let Some(expected) = self.affinity {
+            ensure!(
+                process::affinity(record)? == expected,
+                "changed service CPU allocation across windows"
+            );
+        }
+        Ok(())
+    }
 }
 
 impl Cursor {
@@ -80,8 +141,19 @@ impl Cursor {
             completed: 0,
             pair: None,
             hosts: None,
+            affinity: None,
             finished_ms: 0,
             chain: s.id.clone(),
+        }
+    }
+
+    fn guard(&self, s: &Schedule) -> Guard<'_> {
+        let p = &s.spec.profile;
+        let future = s.windows.len().saturating_sub(self.completed + 1);
+        Guard {
+            hosts: self.hosts.as_deref(),
+            affinity: self.affinity.as_deref(),
+            future_ms: future as u64 * (p.warmup_ms + p.seconds * 1000),
         }
     }
 
@@ -97,6 +169,8 @@ impl Cursor {
     fn check(&self, s: &Schedule, w: &Window, pair: &Pair, at: u64) -> Result<()> {
         s.check_pair(w, pair)?;
         ensure!(at >= self.finished_ms, "overlapping or reordered trials");
+        self.guard(s)
+            .reserve(&s.spec.profile, pair.limit(at)?, at)?;
         ensure!(
             self.pair.as_ref().is_none_or(|h| h == &binding(pair)),
             "changed guest descriptors, reservations, port or calibration"
@@ -118,10 +192,15 @@ impl Cursor {
     ) -> Result<()> {
         self.job(s, w.slot)?;
         self.check(s, w, pair, uint(&session["entered_ms"])?)?;
-        let hosts = host_hash(session);
+        let guard = self.guard(s);
+        guard.hosts(session)?;
+        guard.affinity(session)?;
+        let until = uint(&session["hello"]["until_ms"])?;
         ensure!(
-            self.hosts.as_ref().is_none_or(|h| h == &hosts),
-            "different boots, agent binaries or placement"
+            until.saturating_sub(uint(&session["arming_ms"])?) > guard.before_warm(&s.spec.profile)
+                && until.saturating_sub(uint(&session["started_ms"])?)
+                    > guard.before_start(&s.spec.profile),
+            "setup exhausted the remaining series reservation"
         );
         ensure!(
             result["plan_hash"] == w.plan_sha256 && result["schema"] == 2,
@@ -130,7 +209,10 @@ impl Cursor {
         self.chain = digest(&json!([self.receipt(w), result]));
         self.completed += 1;
         self.pair = Some(binding(pair));
-        self.hosts = Some(hosts);
+        if self.hosts.is_none() {
+            self.hosts = Some(host_hash(session));
+            self.affinity = Some(process::affinity(session)?);
+        }
         self.finished_ms = uint(&session["finished_ms"])?;
         Ok(())
     }
@@ -163,6 +245,7 @@ impl Cursor {
                 && result["evidence_sha256"] == digest(&json!({"pair":pair,"session":session}))
                 && self.pair.as_ref() == Some(&binding(&pair))
                 && self.hosts.as_ref() == Some(&host_hash(&session))
+                && self.affinity.as_ref() == Some(&process::affinity(&session)?)
                 && session["finished_ms"] == self.finished_ms,
             "cursor differs from last committed window"
         );
@@ -209,6 +292,8 @@ fn replay_one(
     let dir = window.join("run");
     let (mut result, pair, session) = audited_window(&dir)?;
     cursor.record(s, w, &pair, &session, &result)?;
+    // Fill the portable table only after matching the exact checkpoint.
+    trace::include_unvisited(&s.spec.profile, &mut result["summary"]);
     result["generator_sha256"] = session["generator"]["host"]["sha256"].clone();
     result["observer_sha256"] = session["target"]["host"]["sha256"].clone();
     Ok((text(&session["hello"]["run"])?.to_owned(), result))
@@ -265,7 +350,10 @@ impl Series {
                     .iter()
                     .find(|a| a.name == w.arm)
                     .context("unknown arm")?;
-                Ok(json!({"complete":false,"window":w,"deployment":arm,"already_started":pending}))
+                Ok(
+                    json!({"complete":false,"window":w,"deployment":arm,"already_started":pending,
+                    "minimum_reservation_ms":c.guard(&s).minimum_ms(&s.spec.profile)}),
+                )
             }
             Self::Recover { state, slot } => {
                 let _lock = claim(&state)?;
@@ -292,7 +380,6 @@ impl Series {
                     "slot already attempted, preserve evidence or recover a completed run"
                 );
                 let pair = Pair::read(&generator, &target, link.as_deref())?;
-                c.check(&s, w, &pair, clock()?)?;
                 let trial = Trial {
                     pair,
                     plan: s.spec.plan(w.point),
@@ -302,15 +389,16 @@ impl Series {
                     check["profile"]["sha256"] == w.plan_sha256,
                     "plan hash mismatch"
                 );
+                c.check(&s, w, &trial.pair, clock()?)?;
+                let guard = c.guard(&s);
                 if dry_run {
-                    return Ok(json!({"window":w,"preflight":check}));
+                    return Ok(json!({"window":w,"preflight":check,
+                        "minimum_reservation_ms":guard.minimum_ms(&trial.plan)}));
                 }
                 fresh(&path)?;
                 save(path.join("slot.json"), &c.receipt(w))?;
                 let dir = path.join("run");
-                let result = trial
-                    .run_pinned(&dir, Stdio::inherit, c.hosts.as_deref())
-                    .await?;
+                let result = trial.run_pinned(&dir, Stdio::inherit, guard).await?;
                 let session = load(dir.join("session.json"))?;
                 c.record(&s, w, &trial.pair, &session, &result)?;
                 c.save(&state)?;

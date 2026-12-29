@@ -116,22 +116,52 @@ pub(super) fn begin(pair: &Pair, r: &Value) -> Result<()> {
     Ok(())
 }
 
+// Normalize a Linux CPU list to disjoint, half-open ranges. Never expand
+// CPU IDs, even for an unusually wide assignment in a saved checkpoint.
+fn cpu_ranges(mask: &str) -> Result<Vec<(u64, u64)>> {
+    let mut ranges: Vec<(u64, u64)> = vec![];
+    for part in mask.split(',') {
+        let (lo, hi) = part.split_once('-').unwrap_or((part, part));
+        let (lo, end) = (
+            u64::from(lo.parse::<u32>()?),
+            u64::from(hi.parse::<u32>()?) + 1,
+        );
+        ensure!(lo < end, "invalid task CPU mask");
+        if let Some((_, previous)) = ranges.last_mut() {
+            ensure!(lo >= *previous, "invalid task CPU mask");
+            if lo == *previous {
+                *previous = end;
+                continue;
+            }
+        }
+        ranges.push((lo, end));
+    }
+    Ok(ranges)
+}
+
+// Pin each distinct warmed task mask. Process and thread IDs may change
+// across deployments, and controls may vary the number of workers.
+pub(super) fn affinity(record: &Value) -> Result<String> {
+    let mut masks = BTreeSet::new();
+    for process in list(&record["begin"]["sample"]["processes"])? {
+        for task in list(&process["tasks"])? {
+            masks.insert(text(&task["cpus"])?);
+        }
+    }
+    ensure!(!masks.is_empty(), "missing service CPU allocation");
+    let normalized = masks
+        .into_iter()
+        .map(cpu_ranges)
+        .collect::<Result<BTreeSet<_>>>()?;
+    Ok(digest(&json!(normalized)))
+}
+
 // A thousand threads can all share one large mask. Count the union of their
 // CPU ranges without expanding each mask once per thread.
 fn cpu_count(masks: BTreeSet<&str>) -> Result<u64> {
     let mut ranges = vec![];
     for mask in masks {
-        let mut previous = None;
-        for part in mask.split(',') {
-            let (lo, hi) = part.split_once('-').unwrap_or((part, part));
-            let (lo, hi) = (lo.parse::<u32>()?, hi.parse::<u32>()?);
-            ensure!(
-                hi >= lo && previous.is_none_or(|p| lo > p),
-                "invalid task CPU mask"
-            );
-            ranges.push((u64::from(lo), u64::from(hi) + 1));
-            previous = Some(hi);
-        }
+        ranges.extend(cpu_ranges(mask)?);
     }
     ranges.sort_unstable();
     let (mut count, mut cursor) = (0, 0);
@@ -264,6 +294,21 @@ mod tests {
                 tasks,
             }],
         }
+    }
+
+    #[test]
+    fn cpu_ranges_normalize_without_expanding_the_cpu_space() -> Result<()> {
+        for (mask, normalized) in [
+            ("1,2,3-4,8", vec![(1, 5), (8, 9)]),
+            ("0-4294967295", vec![(0, 1u64 << 32)]),
+            ("2-2,4-4,5", vec![(2, 3), (4, 6)]),
+        ] {
+            assert_eq!(cpu_ranges(mask)?, normalized);
+        }
+        for mask in ["", "1,1", "3-1", "2-4,4", "1,0", "0-4294967296"] {
+            assert!(cpu_ranges(mask).is_err());
+        }
+        Ok(())
     }
 
     #[test]

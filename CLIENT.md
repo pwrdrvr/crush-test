@@ -228,7 +228,7 @@ A minimal route for an ordinary health endpoint looks like this.
 | --- | --- |
 | `name` | Optional stable label in traces and reports. Use distinct labels for different cases on the same path. |
 | `method` | GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS. Defaults to POST. |
-| `host` | HTTP Host header, optionally with a port. Defaults to `benchmark`. The connection always uses the reserved private IP and port. |
+| `host` | HTTP Host header, optionally with a port from 1 to 65535 written in at most five digits. Defaults to `benchmark`. The connection always uses the reserved private IP and port. |
 | `content_type` | Request media type, normally `application/json`. Set `application/octet-stream` for raw bytes. |
 | `expected_status` | Exact final status in 200–599. Defaults to 200. The driver never follows redirects. |
 | `sequence` | `echo` sends X-Sequence and checks the echoed index. This is the original default. `send` only sends it. `none` omits it. |
@@ -248,12 +248,19 @@ least once per connection even for a zero-duration warmup. Route selection
 cycles through the list, offset by the seed. Repeat identical entries for
 weighting.
 
-Responses require an exact HTTP/1.1 status, unambiguous Content-Length
-and exact body bytes. HEAD, 204 and 304 have no response body. A 204
+The driver accepts up to 16 informational HTTP/1.1 replies such as 100 and
+103 before checking the final status, sequence, Content-Length and exact
+body bytes. It rejects 101 protocol switches and informational replies
+with a length or transfer coding. HEAD, 204 and 304 have no response body. A 204
 must omit Content-Length. For a 205 use length zero. The driver rejects
 compression, chunked encoding, upgrades and closed connections. TLS and
 HTTP/2 are outside this protocol. Use `crush-test csv PLAN TRACE all` for
 individual arrivals and `crush-test diagnose PLAN TRACE` for delay attribution.
+
+Keep the original plan with each historical trace. Offline replay, diagnosis,
+CSV export and audit preserve the old text-only profiles' grouping by path
+and omit paths with no arrivals. New runs require distinct names for different
+fixtures sharing a path. Series reports show zero counts for unvisited routes.
 
 ### Measure the service processes
 
@@ -367,7 +374,17 @@ prove runtime flags or worker counts. Keep a separate deployment record.
 Use the same two whole-guest reservations, source address, observer and
 generator binaries, affinity, HTTP port and optional calibration throughout.
 Set both `agent_sha256` values and enable process measurement on the server.
-Use the same link evidence for every arm.
+Use the same link evidence for every arm. The first window pins the set of
+distinct CPU masks used by the warmed service threads. Later windows check
+those masks before measurement and again during replay. PIDs and worker
+counts can change across deployments. Moving the service onto different
+CPU IDs invalidates the comparison, even when the CPU count stays the same.
+
+`series next` and `series run --dry-run` show `minimum_reservation_ms` for
+the remaining order. Both guests must have enough time for every remaining
+warmup and measurement plus the final setup and cleanup margin of just over
+two minutes. Allow extra time for each deployment, handshake, drain and
+checkpoint transfer. The original grants stay fixed throughout the series.
 
 Each `rates` value replaces the base profile's rate for a matched open-loop
 comparison, retaining its burst size. Queued mode lets a lane accumulate

@@ -222,6 +222,61 @@ fn frozen_profile_digests_are_unchanged() {
 }
 
 #[test]
+fn historical_duplicate_paths_replay_but_cannot_start_new_work() {
+    use crush_test::{
+        plan::Plan,
+        trace::{self, Event, Status},
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let mut input = json!({
+        "mode":"queued","lanes":1,"workers":1,"seconds":1,"warmup_ms":0,"rate":2,"burst":1,
+        "deadline_us":5000,"routes":[{"path":"/echo","request":"a","response":"ok"},
+            {"path":"/echo","request":"b","response":"yes"}],"seed":0
+    });
+    let p: Plan = serde_json::from_value(input.clone()).unwrap();
+    let sha = "52af34eb9a9ec79e9e5951f610c350c20f1ae033c34ba37733688392702afc9c";
+    assert_eq!(p.hash_hex(), sha);
+    assert!(p.validate().is_err());
+    p.validate_replay().unwrap();
+    let call = |args: &[&str]| cli().args(args).current_dir(root).output().unwrap();
+    fs::write(root.join("p"), serde_json::to_vec(&input).unwrap()).unwrap();
+    assert!(!call(&["check", "p"]).status.success());
+    let events = [0, 500_000_000].map(|due| Event {
+        due,
+        release: due + 10,
+        send: due + 20,
+        end: due + 100,
+        status: Status::Correct,
+    });
+    trace::write(&root.join("trace"), &p, &vec![events.into()]).unwrap();
+    let read = |args: &[&str]| {
+        let result = call(args);
+        assert!(result.status.success(), "{result:?}");
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()
+    };
+    let summary = read(&["replay", "p", "trace"]);
+    assert_eq!(summary["routes"]["/echo"], summary["total"]);
+    assert_eq!(summary["total"]["validated_bytes"], 5);
+    let diagnosis = read(&["diagnose", "p", "trace"]);
+    assert_eq!(diagnosis["plan_hash"], sha);
+    assert_eq!(diagnosis["summary"], summary);
+    let csv = call(&["csv", "p", "trace", "all"]);
+    assert!(csv.status.success());
+    assert_eq!(
+        String::from_utf8(csv.stdout)
+            .unwrap()
+            .matches(",/echo,")
+            .count(),
+        2
+    );
+    // Extended profiles with ambiguous keys are never grandfathered.
+    input["routes"][0]["method"] = json!("POST");
+    let modern: Plan = serde_json::from_value(input).unwrap();
+    assert!(modern.validate_replay().is_err());
+}
+
+#[test]
 fn attached_cli_and_mcp_preflight_share_checks_without_a_network_or_path() {
     let folder = tempfile::tempdir().unwrap();
     let plan: Value = serde_json::from_str(profile("steady").unwrap()).unwrap();
@@ -513,7 +568,38 @@ fn series_preview_matches_stdio_and_refuses_the_wrong_arm_offline() {
         |name: &str, v: &Value| fs::write(dir.join(name), serde_json::to_vec(v).unwrap()).unwrap();
     write("driver", &guest(1));
     write("target", &target);
-    assert_eq!(output(&dry)["preflight"]["connected"], false);
+    let preview = output(&dry);
+    assert_eq!(preview["preflight"]["connected"], false);
+    assert_eq!(preview["minimum_reservation_ms"], 48 * 17_000 + 120_001);
+    assert_eq!(
+        preview["minimum_reservation_ms"],
+        next["minimum_reservation_ms"]
+    );
+    let short = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+        + 180_000;
+    for key in ["expiresAt", "deadlineAt"] {
+        for own in ["driver", "target"] {
+            let mut d = guest(1);
+            let mut t = target.clone();
+            if own == "driver" {
+                d["grant"][key] = json!(short);
+            } else {
+                t["host"]["grant"][key] = json!(short);
+            }
+            write("driver", &d);
+            write("target", &t);
+            for args in [&dry[..], &dry[..dry.len() - 1]] {
+                let rejected = command(args);
+                assert!(!rejected.status.success());
+                assert!(String::from_utf8_lossy(&rejected.stderr).contains("remaining series"));
+                assert!(!dir.join("study/window-0001").exists());
+            }
+        }
+    }
+    write("driver", &guest(1));
     target["measurement"]["revision"] = json!("not-this-deployment");
     write("target", &target);
     assert!(!command(&dry).status.success());

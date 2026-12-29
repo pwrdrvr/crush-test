@@ -425,7 +425,7 @@ async fn simulate(plan: &Plan, root: &Path, f: Fault) -> (Result<Value>, Vec<Str
             Channel::simulated(ga),
             Channel::simulated(ta),
             clock,
-            None
+            series::Guard::default()
         ),
         endpoint(gb, plan, f, true, &mut g),
         endpoint(tb, plan, f, false, &mut t)
@@ -440,6 +440,64 @@ async fn simulate(plan: &Plan, root: &Path, f: Fault) -> (Result<Value>, Vec<Str
         audit(root)
     });
     (published, g, t)
+}
+
+#[tokio::test(start_paused = true)]
+async fn audit_preserves_exact_historical_route_sets_and_aggregates() -> Result<()> {
+    for duplicate in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let run = dir.path().join("run");
+        fs::create_dir(&run)?;
+        let root = run.as_path();
+        let mut p = profile(1, if duplicate { 2 } else { 1 });
+        p.seed = 0;
+        p.routes[0].request = "a".into();
+        p.routes[0].response = "ok".into();
+        let mut expected = simulate(&p, root, Fault::None).await.0?;
+        let path = root.join("events.gz");
+        let trace = trace::read(&path, &p)?;
+        let mut second = p.routes[0].clone();
+        second.request = "b".into();
+        if !duplicate {
+            second.path = "/unvisited".into();
+        }
+        p.routes.push(second);
+        assert_eq!(p.validate().is_err(), duplicate);
+        // Construct the old checkpoint from the one-path run. Only the
+        // plan digest and dependent evidence change. Every response is
+        // still attributed to /fork, with no extra zero-valued paths.
+        fs::write(&path, trace::encode(vec![], &p, &trace)?)?;
+        let mut session = load(root.join("session.json"))?;
+        session["warm"]["plan_hash"] = json!(p.hash_hex());
+        session["trace_sha256"] = json!(sha(&path)?);
+        expected["plan_hash"] = session["warm"]["plan_hash"].clone();
+        expected["evidence_sha256"] = json!(digest(&json!({"pair":pair(), "session":session})));
+        save(root.join("plan.json"), &json!(p))?;
+        save(root.join("session.json"), &session)?;
+        save(root.join("result.json"), &expected)?;
+        assert_eq!(audit(root)?, expected);
+        save(dir.path().join("plan.json"), &json!(p))?;
+        save(dir.path().join("generator.json"), &json!(pair().generator))?;
+        save(dir.path().join("target.json"), &json!(pair().target))?;
+        let preset = Preset::load(dir.path().into())?;
+        assert_eq!(preset.audit()?["plan_hash"], p.hash_hex());
+        assert!(preset.run(&p.hash_hex()).await.is_err());
+        assert_eq!(
+            expected["summary"]["routes"]["/fork"],
+            expected["summary"]["total"]
+        );
+        assert_eq!(expected["summary"]["routes"].as_object().unwrap().len(), 1);
+        if !duplicate {
+            trace::include_unvisited(&p, &mut expected["summary"]);
+            assert_eq!(expected["summary"]["routes"]["/unvisited"]["offered"], 0);
+            save(root.join("result.json"), &expected)?;
+            assert!(
+                audit(root).is_err(),
+                "audit must still match the original shape"
+            );
+        }
+    }
+    Ok(())
 }
 
 #[tokio::test(start_paused = true)]

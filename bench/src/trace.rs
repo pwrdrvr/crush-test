@@ -71,6 +71,7 @@ fn number(r: &mut impl Read) -> io::Result<u64> {
 }
 
 pub fn read(path: &Path, plan: &Plan) -> io::Result<Trace> {
+    plan.validate_replay()?;
     let mut r = BufReader::new(GzDecoder::new(BufReader::new(File::open(path)?)));
     let mut header = [0u8; 36];
     r.read_exact(&mut header)?;
@@ -277,14 +278,22 @@ pub fn summarize(plan: &Plan, trace: &Trace) -> io::Result<Value> {
         .collect();
     if !multiple {
         routes.insert(plan.routes[0].key(), stats.clone());
-    } else {
-        for r in &plan.routes {
-            routes
-                .entry(r.key())
-                .or_insert_with(|| Stats::default().finish(plan));
+    }
+    let mut summary = json!({"total":stats,"routes":routes,"lane_calls":per_lane});
+    // The original checkpoints recorded only visited paths. Their summary
+    // must still compare exactly, including the absence of unvisited paths.
+    if multiple && !plan.legacy_routes() {
+        include_unvisited(plan, &mut summary);
+    }
+    Ok(summary)
+}
+
+pub fn include_unvisited(plan: &Plan, summary: &mut Value) {
+    for route in &plan.routes {
+        if summary["routes"].get(route.key()).is_none() {
+            summary["routes"][route.key()] = Stats::default().finish(plan);
         }
     }
-    Ok(json!({"total":stats,"routes":routes,"lane_calls":per_lane}))
 }
 
 #[cfg(test)]
