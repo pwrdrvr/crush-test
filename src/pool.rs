@@ -134,7 +134,40 @@ fn zip_files(entries: &[(&str, &[u8])], mode: u32, method: CompressionMethod) ->
         writer.start_file(name, options)?;
         writer.write_all(data)?;
     }
-    Ok(writer.finish()?.into_inner())
+    let mut raw = writer.finish()?.into_inner();
+
+    // Lambda identifies both the placeholder and layer by the entire ZIP.
+    // zip 0.6 wrote "made by" 4.6 on Unix and "needed" 2.0 even for
+    // stored files. zip 9 derives both fields and has no writer overrides.
+    // Only adjust the headers of the archive we just wrote.
+    let version = match method {
+        CompressionMethod::Stored => 10,
+        CompressionMethod::Deflated => 20,
+        _ => bail!("unsupported worker ZIP compression"),
+    };
+    let metadata = ZipArchive::new(Cursor::new(&raw))?.metadata();
+    ensure!(metadata.len() == entries.len(), "incomplete worker ZIP");
+    for i in 0..metadata.len() {
+        let entry = metadata.entry(i)?;
+        let local = raw
+            .get_mut(usize::try_from(entry.header_start())?..)
+            .context("missing worker ZIP local header")?;
+        ensure!(
+            local.starts_with(&[b'P', b'K', 3, 4, version, 0]),
+            "unexpected worker ZIP local header"
+        );
+        local[4] = 20;
+        let central = raw
+            .get_mut(usize::try_from(entry.central_header_start())?..)
+            .context("missing worker ZIP central header")?;
+        ensure!(
+            central.starts_with(&[b'P', b'K', 1, 2, version, 3, version, 0]),
+            "unexpected worker ZIP central header"
+        );
+        central[4] = 46;
+        central[6] = 20;
+    }
+    Ok(raw)
 }
 
 struct Archive {
@@ -957,10 +990,25 @@ mod tests {
         fs::write(&driver, elf(1))?;
         fs::write(&runtime, elf(2))?;
         let summary = package_layer(&driver, &runtime, &out)?;
+        // Whole ZIP produced by 5fb9825 with elf(1) and elf(2).
+        assert_eq!(
+            summary["archive_sha256"],
+            "6d5bddbe59ee0022675ddabce5475e08771ce4cebb7f274b7249fdeebb5d056c"
+        );
         assert_eq!(summary["driver_sha256"], hex_digest(&elf(1)));
         assert_eq!(summary["bootstrap_sha256"], hex_digest(&elf(2)));
         assert!(package_layer(&driver, &runtime, &out).is_err());
         assert_eq!(fs::read(out)?, archive().raw);
+        Ok(())
+    }
+
+    #[test]
+    fn placeholder_matches_deployed_code_digest() -> Result<()> {
+        // The README-only ZIP from 5fb9825 is the worker's CodeSha256 input.
+        assert_eq!(
+            hex_digest(&placeholder()?),
+            "05947cc181bc913431ac63703861896e392edc14c21469e7b4b3d1d8958f0bf6"
+        );
         Ok(())
     }
 
